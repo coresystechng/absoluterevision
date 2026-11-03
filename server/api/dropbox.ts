@@ -595,6 +595,20 @@ export async function getDropboxTemporaryLink(accessToken: string, fileId: strin
   return result.link
 }
 
+export async function getDropboxFileContent(accessToken: string, fileId: string, signal: AbortSignal) {
+  const response = await fetch(`${DROPBOX_CONTENT_BASE}/files/download`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "Dropbox-API-Arg": JSON.stringify({ path: fileId }) },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+  })
+  invalidateRejectedToken(response, accessToken)
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new HttpError(response.status === 409 ? 404 : 502, "Could not load this file from Dropbox. Please try again.")
+  }
+  return response
+}
+
 
 export function getDocumentUploadFolderPath(input: { uploadId: string; fullName: string; email: string; submittedAt: string }) {
   const submittedDate = input.submittedAt.slice(0, 10)

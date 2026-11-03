@@ -167,6 +167,7 @@ export function Dashboard({
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [activeTeamId, setActiveTeamId] = useState<number | null>(profile.activeTeamId)
+  useEffect(() => { setActiveTeamId(profile.activeTeamId) }, [profile.activeTeamId])
   const actorName = getActorName(user)
   const {
     teams,

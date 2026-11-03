@@ -187,6 +187,14 @@ export async function getAssignmentFileDownloadUrl(userId: string, fileId: numbe
   return readApiResponse<{ url: string }>(response)
 }
 
+export async function readAssignmentFile(userId: string, fileId: number, signal: AbortSignal) {
+  const response = await fetch(`/api/assignment-files/read?${new URLSearchParams({ fileId: String(fileId) })}`, {
+    headers: await authHeaders(userId), signal, cache: "no-store",
+  })
+  if (!response.ok) await readApiResponse(response)
+  return response.arrayBuffer()
+}
+
 export async function removeAssignmentFile(
   userId: string,
   actorName: string,

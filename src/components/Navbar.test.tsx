@@ -1,12 +1,42 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Navbar } from "@/components/Navbar"
 import { ThemeProvider } from "@/hooks/useTheme"
 
+const updateProfile = vi.fn()
+const saveTeam = vi.hoisted(() => vi.fn())
+vi.mock("@/api/users", () => ({ updateActiveTeamSelection: saveTeam }))
+vi.mock("@/hooks/useWorkspace", () => ({ useWorkspace: () => ({ profile: { activeTeamId: 1 }, updateProfile }) }))
+vi.mock("@/hooks/useTeams", () => ({ useTeams: () => ({ teams: [{ id: 1, name: "Design" }, { id: 2, name: "Engineering" }], isLoading: false }) }))
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }))
+
 describe("Navbar", () => {
+  beforeEach(() => { vi.clearAllMocks() })
+  it("saves the selected team from the profile menu", async () => {
+    const user = userEvent.setup()
+    const profile = { activeTeamId: 2 }
+    saveTeam.mockResolvedValue(profile)
+    render(<ThemeProvider><MemoryRouter><Navbar user={{ id: "u", email: "u@example.com", displayName: "User" }} onSignOut={() => undefined} /></MemoryRouter></ThemeProvider>)
+    await user.click(screen.getByRole("button", { name: "Open user menu" }))
+    expect(screen.getByRole("combobox", { name: "Current team" })).toHaveValue("1")
+    await user.selectOptions(screen.getByRole("combobox", { name: "Current team" }), "2")
+    expect(saveTeam).toHaveBeenCalledWith("u", 2)
+    expect(updateProfile).toHaveBeenCalledWith(profile)
+  })
+  it("keeps the current team when saving fails", async () => {
+    const { toast } = await import("sonner")
+    const user = userEvent.setup()
+    saveTeam.mockRejectedValue(new Error("Unable to save"))
+    render(<ThemeProvider><MemoryRouter><Navbar user={{ id: "u", email: "u@example.com", displayName: "User" }} onSignOut={() => undefined} /></MemoryRouter></ThemeProvider>)
+    await user.click(screen.getByRole("button", { name: "Open user menu" }))
+    await user.selectOptions(screen.getByRole("combobox", { name: "Current team" }), "2")
+    expect(updateProfile).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith("Unable to save")
+    expect(screen.getByRole("combobox", { name: "Current team" })).toHaveValue("1")
+  })
   it("exposes and cycles the compact theme control", async () => {
     window.localStorage.setItem("absolute-revision-theme", "light")
     const user = userEvent.setup()

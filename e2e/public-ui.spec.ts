@@ -98,6 +98,8 @@ test("visual foundations remain distinct and unclipped across themes and public 
       // The tracking route now loads on demand. Wait for its actual content,
       // rather than measuring the temporary loading skeleton.
       await expect(page.getByRole("heading", { name: "Check your assignment progress" })).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      expect(await page.evaluate(() => [...document.fonts].filter((font) => /Geist/.test(font.family)).every((font) => font.status === "loaded"))).toBe(true)
 
       const root = page.locator("html")
       if (theme === "dark") await expect(root).toHaveClass(/dark/)
@@ -124,8 +126,8 @@ test("visual foundations remain distinct and unclipped across themes and public 
       expect(styles.bodyBackground).not.toBe(styles.cardBackground)
       expect(styles.cardBackground).not.toBe(styles.inputBackground)
       expect(styles.inputBorder).not.toBe(styles.inputBackground)
-expect(styles.bodyFontFamily).toContain("Inter")
-      expect(styles.headingFontFamily).toContain("Playfair Display")
+      expect(styles.bodyFontFamily).toContain("Geist Sans")
+      expect(styles.headingFontFamily).toContain("Geist Serif")
       expect(styles.bodyFontWeight).toBe("400")
       expect(styles.inputFontWeight).toBe("400")
       expect(styles.overflow).toBe(false)

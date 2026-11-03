@@ -95,6 +95,7 @@ export function Settings({
   )
   const [isSavingFilters, setIsSavingFilters] = useState(false)
   const [activeTeamId, setActiveTeamId] = useState<number | null>(profile.activeTeamId)
+  useEffect(() => { setActiveTeamId(profile.activeTeamId) }, [profile.activeTeamId])
   const [isSavingTeam, setIsSavingTeam] = useState(false)
   const [createTeamOpen, setCreateTeamOpen] = useState(false)
   const [editTeamOpen, setEditTeamOpen] = useState(false)

@@ -1,6 +1,7 @@
 import { format, parseISO } from "date-fns"
 import {
   ExternalLink,
+  BookOpen,
   File,
   FileArchive,
   FileBadge,
@@ -14,7 +15,7 @@ import {
   Upload,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import {
@@ -47,6 +48,9 @@ import { semanticTextClassNames, type SemanticTone } from "@/lib/assignment-pres
 import { getFilePresentation, type FilePresentationKind } from "@/lib/file-presentation"
 import { cn } from "@/lib/utils"
 import type { AssignmentFile, AssignmentFileCategory, AuthUser } from "@/types"
+import { getReaderFormat } from "../../shared/file-reader"
+
+const FileReader = lazy(() => import("@/components/FileReader"))
 
 type AssignmentFilesProps = {
   assignmentId: number
@@ -124,6 +128,7 @@ export function AssignmentFiles({
   canDelete = true,
 }: AssignmentFilesProps) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const [readingFile, setReadingFile] = useState<AssignmentFile | null>(null)
   const [status, setStatus] = useState<DropboxStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [files, setFiles] = useState<AssignmentFile[]>([])
@@ -427,7 +432,8 @@ export function AssignmentFiles({
                                 </div>
                               </div>
                               {canDownload || canDelete ? (
-                                <div className="flex shrink-0 gap-2">
+                                <div className="flex shrink-0 flex-wrap gap-2">
+                                  {canDownload && file.status === "ready" && getReaderFormat(file.name) ? <Button variant="outline" size="sm" onClick={() => setReadingFile(file)}><BookOpen className="h-4 w-4" />Read</Button> : null}
                                   {canDownload ? (
                                     <Button
                                       variant="outline"
@@ -466,6 +472,7 @@ export function AssignmentFiles({
           </>
         )}
       </CardContent>
+      {readingFile ? <Suspense fallback={<p role="status" className="px-6 pb-4 text-sm text-muted-foreground">Opening reader...</p>}><FileReader key={readingFile.id} file={readingFile} userId={user.id} onClose={() => setReadingFile(null)} /></Suspense> : null}
     </Card>
   )
 }

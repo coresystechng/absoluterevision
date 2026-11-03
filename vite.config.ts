@@ -6,6 +6,7 @@ import { defineConfig, loadEnv, type Plugin } from "vite"
 import { VitePWA } from "vite-plugin-pwa"
 import { siteMetadataPlugin } from "./build/site-metadata"
 import { getPublicScriptDependencies } from "./build/prerender"
+import { fileReaderAssetsPlugin } from "./build/file-reader-assets"
 import { bundleAnalysisPlugin } from "./build/bundle-analysis"
 
 type LocalApiRoute = {
@@ -182,6 +183,7 @@ export default defineConfig(({ mode }) => {
     appType: "mpa",
     plugins: [
       localApiRoutes(),
+      fileReaderAssetsPlugin(),
       react(),
       tailwindcss(),
       siteMetadataPlugin(),
@@ -224,6 +226,7 @@ export default defineConfig(({ mode }) => {
           ],
         },
         injectManifest: {
+          globIgnores: ["**/reader-assets/**"],
           // Do not undo route splitting by downloading every private chunk when
           // a visitor installs the homepage's service worker.
           manifestTransforms: [async (entries) => {

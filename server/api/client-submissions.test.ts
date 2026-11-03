@@ -2,9 +2,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { PGlite } from "@electric-sql/pglite"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
-const delivery = vi.hoisted(() => ({ send: vi.fn() }))
-vi.mock("nodemailer", () => ({ default: { createTransport: () => ({ sendMail: delivery.send }) } }))
-import { enforceVerificationLimit } from "./submission-verification.js"
+const delivery = vi.hoisted(() => ({ send: vi.fn(), transport: vi.fn() }))
+vi.mock("nodemailer", () => ({ default: { createTransport: delivery.transport } }))
+import { enforceVerificationLimit, verificationDigest } from "./submission-verification.js"
 import { sendSubmissionEmailCode, verifySubmissionEmailCode } from "./submission-email.js"
 
 const storage = vi.hoisted(() => ({ deleteDocumentUploadFolder: vi.fn(), getOwnerAccessToken: vi.fn(), getDocumentUploadFolderPath: vi.fn() }))
@@ -43,6 +43,7 @@ let intakeSequence = 0
 beforeEach(async () => {
   intakeSequence = 0
   delivery.send.mockReset().mockResolvedValue({ accepted: ["client@example.com"] })
+  delivery.transport.mockReturnValue({ sendMail: delivery.send })
   storage.deleteDocumentUploadFolder.mockReset().mockResolvedValue(undefined)
   storage.getOwnerAccessToken.mockReset().mockResolvedValue("test-access-token")
   storage.getDocumentUploadFolderPath.mockReset().mockImplementation(({ uploadId }) => `/uploads/${uploadId}`)
@@ -76,6 +77,45 @@ async function readyIntake() {
 }
 
 describe("client submissions on PostgreSQL", () => {
+  it("ignores exhausted legacy send counters and permits twenty requests per email per hour", async () => {
+    const email = "client@example.com"
+    const ip = "revised-limit-test"
+    for (const key of [`send-ip:${ip}`, `send-email:${email}`, `send-email-cooldown:${email}`, "send-global"]) {
+      await pg.query("INSERT INTO submission_verification_limits (key, attempts, started_at) VALUES ($1, 1000, NOW())", [verificationDigest(key)])
+    }
+    const req = { headers: {}, socket: { remoteAddress: ip } } as never
+    for (let i = 0; i < 20; i++) {
+      await pg.query("UPDATE submission_verification_limits SET started_at = NOW() - INTERVAL '61 seconds' WHERE key = $1", [verificationDigest(`send-v2-email-cooldown:${email}`)])
+      await expect(sendSubmissionEmailCode(req, email)).resolves.toHaveProperty("challengeId")
+      if (i === 0) await expect(sendSubmissionEmailCode(req, email)).rejects.toMatchObject({ statusCode: 429 })
+    }
+    await pg.query("UPDATE submission_verification_limits SET started_at = NOW() - INTERVAL '61 seconds' WHERE key = $1", [verificationDigest(`send-v2-email-cooldown:${email}`)])
+    await expect(sendSubmissionEmailCode(req, email)).rejects.toMatchObject({ statusCode: 429 })
+    expect(delivery.send).toHaveBeenCalledTimes(20)
+  })
+
+  it("uses the configured Gmail account for authentication and sender identity", async () => {
+    vi.stubEnv("GMAIL_SMTP_USER", "uploads@example.com")
+    try {
+      await sendSubmissionEmailCode({ headers: {} } as never, "client@example.com")
+      expect(delivery.transport).toHaveBeenCalledWith(expect.objectContaining({ auth: { user: "uploads@example.com", pass: "test-app-password" } }))
+      expect(delivery.send).toHaveBeenCalledWith(expect.objectContaining({ from: "Absolute Revision <uploads@example.com>", replyTo: "uploads@example.com" }))
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  it("logs safe SMTP authentication diagnostics and removes the undelivered challenge", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    delivery.send.mockRejectedValue(Object.assign(new Error("secret-code and recipient@example.com"), {
+      code: "EAUTH", responseCode: 535, response: "private SMTP response",
+    }))
+    try {
+      await expect(sendSubmissionEmailCode({ headers: {} } as never, "client@example.com")).rejects.toMatchObject({ statusCode: 503 })
+      expect(log).toHaveBeenCalledWith("submission_email_delivery_failed", expect.objectContaining({ code: "EAUTH", responseCode: 535 }))
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/secret-code|recipient@example.com|private SMTP response|test-app-password/)
+      expect((await pg.query("SELECT id FROM submission_email_verifications")).rows).toHaveLength(0)
+    } finally { log.mockRestore() }
+  })
+
   it("releases unprocessed cleanup claims when the function work budget is exhausted", async () => {
     const intake = await readyIntake()
     await pg.query("UPDATE client_submissions SET submitted_at = NOW() - INTERVAL '15 days' WHERE id = $1", [intake.submissionId])

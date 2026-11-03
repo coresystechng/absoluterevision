@@ -6,7 +6,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader("Cache-Control", "no-store")
   try {
     requireMethod(req, "POST")
-    enforceRateLimit(req, "submission-email", 30, 3_600_000)
+    enforceRateLimit(req, "submission-email-v2", 120, 3_600_000)
     const body = await readJsonBody<Record<string, unknown>>(req)
     if (body.action === "send") sendJson(res, 200, await sendSubmissionEmailCode(req, body.email))
     else if (body.action === "verify") sendJson(res, 200, await verifySubmissionEmailCode(body))

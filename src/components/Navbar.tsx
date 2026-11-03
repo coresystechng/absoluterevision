@@ -1,5 +1,10 @@
 import { SubmissionsCount } from "@/components/SubmissionsCount"
-import { Link } from "react-router-dom"
+import { useId, useRef, useState } from "react"
+import { toast } from "sonner"
+import { useTeams } from "@/hooks/useTeams"
+import { useWorkspace } from "@/hooks/useWorkspace"
+import { updateActiveTeamSelection } from "@/api/users"
+import { Link, useNavigate } from "react-router-dom"
 import { Inbox, LayoutDashboard, LogOut, Settings, UsersRound } from "lucide-react"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -40,6 +45,28 @@ export function Navbar({
   canViewSubmissions?: boolean
   newSubmissionsCount?: number | null
 }) {
+  const { profile, updateProfile } = useWorkspace()
+  const { teams, isLoading: teamsLoading, error: teamsError, reloadTeams } = useTeams(user.id)
+  const [isSwitching, setIsSwitching] = useState(false)
+  const teamSelectId = useId()
+  const switching = useRef(false)
+  const navigate = useNavigate()
+  const selectedTeam = teams.find((team) => team.id === profile.activeTeamId) ?? teams[0]
+  const switchTeam = async (value: string) => {
+    const teamId = Number(value)
+    if (switching.current || teamId === selectedTeam?.id || !teams.some((team) => team.id === teamId)) return
+    switching.current = true
+    setIsSwitching(true)
+    try {
+      updateProfile(await updateActiveTeamSelection(user.id, teamId))
+      navigate("/dashboard")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not switch teams. Please try again.")
+    } finally {
+      switching.current = false
+      setIsSwitching(false)
+    }
+  }
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
@@ -83,19 +110,31 @@ export function Navbar({
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSeparator />
-              <DropdownMenuLabel className="flex items-center gap-3 px-2 py-2 font-normal">
+              <div className="flex items-center gap-3 px-2 py-2">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                   <UsersRound className="h-4 w-4" />
                 </span>
-                <span className="min-w-0">
-                  <span className="block text-xs text-muted-foreground">Current team</span>
-                  <span className="block truncate text-sm font-medium">
-                    {activeTeamName === undefined
-                      ? "Loading team..."
-                      : activeTeamName || "No team selected"}
-                  </span>
-                </span>
-              </DropdownMenuLabel>
+                <div className="min-w-0 flex-1">
+                  <label htmlFor={teamSelectId} className="block text-xs text-muted-foreground">Current team</label>
+                  <select
+                    id={teamSelectId}
+                    value={selectedTeam?.id ?? ""}
+                    disabled={teamsLoading || Boolean(teamsError) || isSwitching || teams.length < 2}
+                    onChange={(event) => void switchTeam(event.target.value)}
+                    onKeyDown={(event) => event.stopPropagation()}
+                    aria-busy={isSwitching}
+                    className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  >
+                    {teams.length === 0 ? <option value="">{teamsLoading ? "Loading team..." : activeTeamName || "No team selected"}</option> : null}
+                    {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              {teamsError ? (
+                <DropdownMenuItem onSelect={(event) => { event.preventDefault(); void reloadTeams() }}>
+                  Could not load teams. Try again
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-destructive focus:bg-destructive/10 focus:text-destructive"
