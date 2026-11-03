@@ -1,11 +1,11 @@
 import { Readable, Transform } from "node:stream"
 import { pipeline } from "node:stream/promises"
-import { getAssignmentFile } from "../../server/api/db.js"
-import { getDropboxFileContent, getOwnerAccessToken } from "../../server/api/dropbox.js"
-import { canDownloadAssignmentFile } from "../../server/api/files.js"
-import { getQueryParam, handleApiError, HttpError, requireMethod, type ApiRequest, type ApiResponse } from "../../server/api/http.js"
-import { requireVerifiedUser } from "../../server/api/session.js"
-import { getReaderFormat, maxReaderBytes } from "../../shared/file-reader.js"
+import { getAssignmentFile } from "../../api/db.js"
+import { getDropboxFileContent, getOwnerAccessToken } from "../../api/dropbox.js"
+import { canDownloadAssignmentFile } from "../../api/files.js"
+import { getQueryParam, handleApiError, HttpError, requireMethod, type ApiRequest, type ApiResponse } from "../../api/http.js"
+import { requireVerifiedUser } from "../../api/session.js"
+import { getReaderFormat, maxReaderBytes } from "../../../shared/file-reader.js"
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   const controller = new AbortController()

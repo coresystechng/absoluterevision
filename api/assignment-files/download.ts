@@ -14,6 +14,11 @@ import { requireVerifiedUser } from "../../server/api/session.js"
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
+    if (getQueryParam(req, "operation") === "read") {
+      const { default: read } = await import("../../server/routes/assignment-files/read.js")
+      await read(req, res)
+      return
+    }
     requireMethod(req, "GET")
     const { id: userId } = await requireVerifiedUser(req)
     const fileId = Number(getQueryParam(req, "fileId"))

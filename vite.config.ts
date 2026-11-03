@@ -45,6 +45,9 @@ function appendQueryParam(
 }
 
 function resolveLocalApiRoute(apiRoot: string, routePath: string): LocalApiRoute | null {
+  if (routePath === "assignment-files/read") {
+    return { file: path.resolve(apiRoot, "assignment-files/download.ts"), params: { operation: "read" } }
+  }
   if (routePath === "client-submissions/intake" || routePath === "client-submissions/verify-email") {
     return { file: path.resolve(apiRoot, "client-submissions.ts"), params: { subroute: routePath.split("/")[1] } }
   }

@@ -14,7 +14,7 @@ Dependency licenses are emitted under `/reader-assets/licenses/` during producti
 
 ## Access and limits
 
-`GET /api/assignment-files/read?fileId=<id>` verifies the session and retrieves the file by that verified identity. It checks assignment access, ready status, type, and size before contacting Dropbox. It streams the original bytes with `private, no-store` and `nosniff`; it never exposes the Dropbox access token or accepts arbitrary remote URLs. The service worker does not cache document responses or precache PDF support assets.
+`GET /api/assignment-files/read?fileId=<id>` verifies the session and retrieves the file by that verified identity. It checks assignment access, ready status, type, and size before contacting Dropbox. The public reader URL is rewritten to the existing download function with `operation=read`; its handler lives outside `api/` so the project stays within the free-plan function budget. Development uses the same mapping. It streams the original bytes with `private, no-store` and `nosniff`; it never exposes the Dropbox access token or accepts arbitrary remote URLs. The service worker does not cache document responses or precache PDF support assets.
 
 The original-file limit is 25 MB, with a streaming size check. Office archives have an expanded-size limit of 100 MB, a per-entry limit of 25 MB, and a maximum of 2,000 ZIP entries. ZIP64, encrypted archives, external linked resources, and presentations exceeding 300 slides are rejected with a download fallback. Cached bytes and render tasks are discarded when the reader closes; pending requests are aborted. Preview failures do not change or delete original files.
 

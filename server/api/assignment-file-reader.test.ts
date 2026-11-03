@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ requireVerifiedUser: vi.fn(), getAssignmentFil
 vi.mock("./session.js", () => mocks)
 vi.mock("./db.js", () => mocks)
 vi.mock("./dropbox.js", () => mocks)
-import handler from "../../api/assignment-files/read.js"
+import handler from "../../api/assignment-files/download.js"
 
 function response() {
   const res = Object.assign(new PassThrough(), { status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn(), headersSent: false })
@@ -14,7 +14,7 @@ function response() {
   res.on("data", (chunk: Buffer) => chunks.push(chunk))
   return { res, chunks }
 }
-const request = (fileId = "1") => ({ method: "GET", headers: {}, query: { fileId } })
+const request = (fileId = "1") => ({ method: "GET", headers: {}, query: { fileId, operation: "read" } })
 beforeEach(() => {
   vi.resetAllMocks()
   mocks.requireVerifiedUser.mockResolvedValue({ id: "u" })

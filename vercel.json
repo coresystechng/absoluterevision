@@ -31,6 +31,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/assignment-files/read",
+      "destination": "/api/assignment-files/download?operation=read"
+    },
+    {
       "source": "/api/client-submissions/intake",
       "destination": "/api/client-submissions?subroute=intake"
     },
