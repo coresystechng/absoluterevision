@@ -6,7 +6,7 @@ import { readAssignmentFile } from "@/api/assignment-files"
 import type { AssignmentFile } from "@/types"
 
 vi.mock("@/api/assignment-files", () => ({ readAssignmentFile: vi.fn() }))
-vi.mock("@/lib/office-reader", () => ({ readPresentation: vi.fn().mockResolvedValue([{ blocks: [{ kind: "text", text: "Presentation content" }] }]) }))
+vi.mock("@/components/PresentationReader", () => ({ default: () => <p>Presentation content</p> }))
 const file = { id: 1, name: "Slides.pptx", sizeBytes: 10 } as AssignmentFile
 describe("FileReader", () => {
   it("shows readable content, supports zoom and closes", async () => {

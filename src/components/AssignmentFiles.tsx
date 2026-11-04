@@ -433,7 +433,7 @@ export function AssignmentFiles({
                               </div>
                               {canDownload || canDelete ? (
                                 <div className="flex shrink-0 flex-wrap gap-2">
-                                  {canDownload && file.status === "ready" && getReaderFormat(file.name) ? <Button variant="outline" size="sm" onClick={() => setReadingFile(file)}><BookOpen className="h-4 w-4" />Read</Button> : null}
+                                  {canDownload && file.status === "ready" && getReaderFormat(file.name) ? <Button variant="outline" size="sm" onClick={() => setReadingFile(file)}><BookOpen className="h-4 w-4" />View</Button> : null}
                                   {canDownload ? (
                                     <Button
                                       variant="outline"

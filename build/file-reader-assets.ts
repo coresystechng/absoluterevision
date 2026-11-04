@@ -22,6 +22,15 @@ export function fileReaderAssetsPlugin(): Plugin {
       for (const [dependency, license] of [["pdfjs-dist", "LICENSE"], ["docx-preview", "LICENSE"], ["jszip", "LICENSE.markdown"]]) {
         this.emitFile({ type: "asset", fileName: `reader-assets/licenses/${dependency}.txt`, source: fs.readFileSync(path.resolve("node_modules", dependency, license)) })
       }
+      const pptxRoot = path.resolve("node_modules/@aiden0z/pptx-renderer")
+      const emitPptxNotice = (relative: string) => this.emitFile({ type: "asset", fileName: `reader-assets/licenses/pptx-renderer/${relative}`, source: fs.readFileSync(path.join(pptxRoot, relative)) })
+      emitPptxNotice("LICENSE")
+      emitPptxNotice("THIRD_PARTY_NOTICES.md")
+      emitPptxNotice("scripts/ooxml-geometry/source-manifest.json")
+      for (const name of fs.readdirSync(path.join(pptxRoot, "licenses"))) emitPptxNotice(`licenses/${name}`)
+      for (const [dependency, files] of [["echarts", ["LICENSE", "NOTICE"]], ["zrender", ["LICENSE"]]] as const) {
+        for (const file of files) this.emitFile({ type: "asset", fileName: `reader-assets/licenses/${dependency}/${file}`, source: fs.readFileSync(path.resolve("node_modules", dependency, file)) })
+      }
       for (const folder of folders) {
         if (!fs.existsSync(path.join(root, folder))) continue
         for (const name of fs.readdirSync(path.join(root, folder))) {

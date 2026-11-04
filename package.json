@@ -19,6 +19,7 @@
     "assets:fonts": "node scripts/vendor-public-fonts.mjs"
   },
   "dependencies": {
+    "@aiden0z/pptx-renderer": "1.4.0",
     "@neondatabase/neon-js": "^0.6.2-beta",
     "@neondatabase/serverless": "^1.1.0",
     "@tanstack/react-query": "^5.104.2",

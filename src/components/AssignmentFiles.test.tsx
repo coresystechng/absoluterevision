@@ -13,10 +13,10 @@ vi.mock("@/api/assignment-files", () => ({
 vi.mock("@/components/FileReader", () => ({ default: ({ file }: { file: AssignmentFile }) => <div role="dialog">Reading {file.name}</div> }))
 const props = { assignmentId: 1, user: { id: "reader", email: "reader@example.com", displayName: "Reader" }, actorName: "Reader", onActivityChange: vi.fn(), canUpload: false, canDelete: false }
 describe("AssignmentFiles reading", () => {
-  it("offers Read for supported formats and opens the selected file", async () => {
+  it("offers View for supported formats and opens the selected file", async () => {
     const user = userEvent.setup()
     render(<AssignmentFiles {...props} />)
-    const buttons = await screen.findAllByRole("button", { name: "Read" })
+    const buttons = await screen.findAllByRole("button", { name: "View" })
     expect(buttons).toHaveLength(3)
     await user.click(buttons[0])
     expect(await screen.findByRole("dialog")).toHaveTextContent("Reading Brief.pdf")
@@ -24,7 +24,7 @@ describe("AssignmentFiles reading", () => {
   it("does not expose reading controls without file access", async () => {
     render(<AssignmentFiles {...props} canDownload={false} />)
     await screen.findByText("Brief.pdf")
-    expect(screen.queryByRole("button", { name: "Read" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "View" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Download" })).not.toBeInTheDocument()
   })
 })

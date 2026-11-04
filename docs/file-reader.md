@@ -1,14 +1,16 @@
 # In-app file reader
 
-Assignment files with `.pdf`, `.docx`, and `.pptx` extensions have a **Read** action when the current user can download the file. Reading retains the existing restriction to team administrators and the assignment's assignee. Downloads remain available separately.
+Assignment files with `.pdf`, `.docx`, and `.pptx` extensions have a **View** action when the current user can download the file. Reading retains the existing restriction to team administrators and the assignment's assignee. Downloads remain available separately.
 
 No paid viewer, conversion API, account, or additional service is required. Existing Dropbox storage and application hosting still carry their normal usage limits. The browser fetches file bytes to display them, without requiring the user to save a local file.
 
 ## Rendering and open-source licenses
 
-- **PDF:** Mozilla PDF.js (`pdfjs-dist`, Apache-2.0), with a locally bundled worker, fonts, character maps, and decoders. Supports page navigation, selectable text, and zoom. Scanned documents remain images; OCR is not included. Password-protected and damaged files show a fallback message.
-- **DOCX:** `docx-preview` (Apache-2.0), rendered in an iframe that allows same-origin DOM access but does not allow scripts, forms, downloads, popups, or navigation of the parent. Its content security policy blocks network resources. HTML alt-chunks and comments are disabled. Document layout is approximate; fonts depend on available or embedded fonts.
-- **PPTX:** application-owned reading view using JSZip (MIT option of its MIT/GPL dual license) and browser XML parsing. Reads slides in presentation relationship order and shows paragraphs, table text, and supported embedded raster images. It does not recreate slide layouts, charts, SmartArt, animations, videos, or speaker notes. No uploaded HTML is injected into the app.
+- **PDF:** Mozilla PDF.js (`pdfjs-dist`, Apache-2.0), with a locally bundled worker, fonts, character maps, and decoders. Supports continuous scrolling with pages rendered near the viewport, selectable text, and zoom. Scanned documents remain images; OCR is not included. Password-protected and damaged files show a fallback message.
+- **DOCX:** `docx-preview` (Apache-2.0), rendered in an iframe that allows same-origin DOM access but does not allow scripts, forms, downloads, popups, or navigation of the parent. Its content security policy blocks network resources. HTML alt-chunks and comments are disabled. Word content flows continuously in the main reader scroll area. Document layout is approximate; fonts depend on available or embedded fonts.
+- **PPTX:** `@aiden0z/pptx-renderer` pinned to 1.4.0 (Apache-2.0), loaded only when a presentation is opened. The browser renders slide layouts, text, images, shapes, tables, charts, and supported SmartArt in a continuous, windowed list. Zoom uses the renderer's responsive fit calculation. **Text view** retains the application-owned JSZip/XML reader and is selected automatically if visual initialization fails. Fonts and unsupported effects can differ from PowerPoint; animation playback, arbitrary EMF/WMF artwork, and speaker notes are not implemented. Optional PDF fallback auto-loading is disabled, and external media is blocked. No conversion server or subscription is required.
+
+The visual renderer bundles `mtx-decompressor` under MPL-2.0; its unchanged-source link and license, the renderer's Apache license, ECharts/zrender notices, and ECMA provenance are preserved under `/reader-assets/licenses/`. Preserve these notices when updating or forking the dependency. Our existing JSZip dependency uses its MIT licensing option.
 
 Dependency licenses are emitted under `/reader-assets/licenses/` during production builds. PDF.js asset directories also retain their bundled licenses and notices. Reader libraries are loaded on demand.
 
@@ -21,9 +23,9 @@ The original-file limit is 25 MB, with a streaming size check. Office archives h
 ## Verification
 
 ```sh
-npm test -- src/components/FileReader.test.tsx src/lib/office-reader.test.tsx server/api/assignment-file-reader.test.ts server/api/assignment-file-auth.test.ts
+npm test -- src/components/PresentationReader.test.tsx src/lib/pptx-viewer.test.tsx src/components/FileReader.test.tsx src/lib/office-reader.test.tsx server/api/assignment-file-reader.test.ts server/api/assignment-file-auth.test.ts
 npx playwright test e2e/file-reader.spec.ts
 npm run build
 ```
 
-Browser tests exercise real document parsers and the PDF worker using generated sample documents at desktop and mobile sizes. Their file-fetch boundary is mocked; production credentials and a live Dropbox account are not used. Before rollout, also try representative real documents through a signed-in assignment and confirm Dropbox delivery in the deployment environment, especially for larger files.
+Browser tests exercise real document parsers and the PDF worker using generated documents plus four upstream PPTX examples at desktop and mobile sizes. The presentation corpus covers charts/SmartArt, embedded fonts, picture cropping, and table extents; source revisions, hashes, and license notices are retained in `e2e/fixtures/pptx-renderer/`. Checks include visual/text switching, zoom, closing the viewer, and absence of external requests for the fixtures. These are integration checks, not a numerical guarantee of PowerPoint rendering parity. Their file-fetch boundary is mocked; production credentials and a live Dropbox account are not used. Before rollout, also try representative real documents through a signed-in assignment and confirm Dropbox delivery in the deployment environment, especially for larger files.

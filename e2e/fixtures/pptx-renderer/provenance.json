@@ -1,0 +1,22 @@
+[
+  {
+    "file": "complex.pptx",
+    "source": "https://github.com/aiden0z/pptx-renderer/blob/502a4a422f301e8bb50fe360d4c90d99c9e04b05/docs/example/1-chart-and-complex/source.pptx",
+    "sha256": "cab6e57b7632a69451e41baa5c7171b005dfa10bfc4f640401e1bec3872dc39c"
+  },
+  {
+    "file": "embedded-font.pptx",
+    "source": "https://github.com/aiden0z/pptx-renderer/blob/502a4a422f301e8bb50fe360d4c90d99c9e04b05/docs/example/embedded-font/source.pptx",
+    "sha256": "2b8668b0bc07da26008daf1804b3343413176b9fd42d1f7bfbef01ca4772c3de"
+  },
+  {
+    "file": "image-crop.pptx",
+    "source": "https://github.com/aiden0z/pptx-renderer/blob/502a4a422f301e8bb50fe360d4c90d99c9e04b05/docs/example/image-crop-css-reset/source.pptx",
+    "sha256": "9dbe795077fb0907b5943b4f43cd485ecb0efc819523ea3325a75eda3674de66"
+  },
+  {
+    "file": "table.pptx",
+    "source": "https://github.com/aiden0z/pptx-renderer/blob/502a4a422f301e8bb50fe360d4c90d99c9e04b05/docs/example/table-stale-frame/source.pptx",
+    "sha256": "507b882433dd7aa7951e9a37e5b1eef657457f2db96412f58109e56553ad54e5"
+  }
+]
