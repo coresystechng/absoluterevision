@@ -18,6 +18,8 @@ const Dashboard = lazy(() => import("@/pages/Dashboard").then((module) => ({ def
 
 const ClientSubmissions = lazy(() => import("@/pages/ClientSubmissions").then((module) => ({ default: module.ClientSubmissions })))
 
+const Notifications = lazy(() => import("@/pages/Notifications").then((module) => ({ default: module.Notifications })))
+
 const DocumentUpload = lazy(() => import("@/pages/DocumentUpload").then((module) => ({ default: module.DocumentUpload })))
 
 const Login = lazy(() => import("@/pages/Login").then((module) => ({ default: module.Login })))
@@ -54,6 +56,14 @@ export default function App() {
               element={
                 <Protected>
                   {(user, signOut) => <ClientSubmissions key={user.id} user={user} onSignOut={signOut} />}
+                </Protected>
+              }
+            />
+            <Route
+              path="/notifications"
+              element={
+                <Protected>
+                  {(user, signOut) => <Notifications key={user.id} user={user} onSignOut={signOut} />}
                 </Protected>
               }
             />

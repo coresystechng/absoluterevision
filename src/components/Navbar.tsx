@@ -1,11 +1,14 @@
 import { SubmissionsCount } from "@/components/SubmissionsCount"
+import { NotificationCount } from "@/components/NotificationCount"
+import { canUseNotifications } from "@/api/notifications"
+import { useNotificationsUnreadCount } from "@/hooks/useNotificationsUnreadCount"
 import { useId, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useTeams } from "@/hooks/useTeams"
 import { useWorkspace } from "@/hooks/useWorkspace"
 import { updateActiveTeamSelection } from "@/api/users"
 import { Link, useNavigate } from "react-router-dom"
-import { Inbox, LayoutDashboard, LogOut, Settings, UsersRound } from "lucide-react"
+import { Bell, Inbox, LayoutDashboard, LogOut, Settings, UsersRound } from "lucide-react"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -52,6 +55,8 @@ export function Navbar({
   const switching = useRef(false)
   const navigate = useNavigate()
   const selectedTeam = teams.find((team) => team.id === profile.activeTeamId) ?? teams[0]
+  const notificationsEnabled = canUseNotifications(user.id)
+  const unreadNotifications = useNotificationsUnreadCount(user.id, notificationsEnabled)
   const switchTeam = async (value: string) => {
     const teamId = Number(value)
     if (switching.current || teamId === selectedTeam?.id || !teams.some((team) => team.id === teamId)) return
@@ -77,6 +82,11 @@ export function Navbar({
 
         <div className="flex items-center gap-2">
           <ThemeToggle compact />
+          {notificationsEnabled ? (
+            <Button asChild variant="ghost" className="relative h-10 w-10 p-0" aria-label={unreadNotifications ? `Open notifications, ${unreadNotifications} unread` : "Open notifications"}>
+              <Link to="/notifications"><Bell className="h-4 w-4" aria-hidden="true" /><NotificationCount count={unreadNotifications} /></Link>
+            </Button>
+          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="h-10 gap-2 px-2" aria-label="Open user menu">

@@ -7,6 +7,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader("Cache-Control", "no-store, max-age=0")
   try {
     const subroute = getQueryParam(req, "subroute")
+    if (subroute === "notifications") {
+      const { handleNotificationsRequest } = await import("../server/api/notifications.js")
+      await handleNotificationsRequest(req, res)
+      return
+    }
     if (subroute === "intake") {
       const { default: intake } = await import("../server/routes/client-submissions/intake.js")
       await intake(req, res)

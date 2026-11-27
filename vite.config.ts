@@ -51,6 +51,9 @@ function resolveLocalApiRoute(apiRoot: string, routePath: string): LocalApiRoute
   if (routePath === "client-submissions/intake" || routePath === "client-submissions/verify-email") {
     return { file: path.resolve(apiRoot, "client-submissions.ts"), params: { subroute: routePath.split("/")[1] } }
   }
+  if (routePath === "notifications") {
+    return { file: path.resolve(apiRoot, "client-submissions.ts"), params: { subroute: "notifications" } }
+  }
   const exactRouteFile = path.resolve(apiRoot, `${routePath}.ts`)
   if (exactRouteFile.startsWith(apiRoot + path.sep) && fs.existsSync(exactRouteFile)) {
     return { file: exactRouteFile, params: {} }

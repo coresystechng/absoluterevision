@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto"
 import { cleanupExpiredSubmissions } from "../../server/api/submission-retention.js"
+import { maintainSubmissionNotifications } from "../../server/api/submission-notifications.js"
 import { getHeader, handleApiError, HttpError, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "../../server/api/http.js"
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -11,7 +12,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const supplied = Buffer.from(getHeader(req.headers, "authorization") ?? "")
     const expected = Buffer.from(`Bearer ${secret}`)
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw new HttpError(401, "Unauthorized.")
-    const result = await cleanupExpiredSubmissions()
-    sendJson(res, result.failed ? 503 : 200, result)
+    let notifications = { published: 0, failed: 0 }
+    try {
+      notifications = await maintainSubmissionNotifications()
+    } catch {
+      notifications.failed = 1
+      console.error("submission_notification_maintenance_failed")
+    }
+    const cleanup = await cleanupExpiredSubmissions()
+    const result = { ...cleanup, notifications }
+    sendJson(res, cleanup.failed || notifications.failed ? 503 : 200, result)
   } catch (error) { handleApiError(res, error) }
 }

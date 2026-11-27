@@ -32,5 +32,6 @@ export default defineConfig({
     command: `npm run dev -- --host 127.0.0.1 --port ${port}`,
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: !process.env.CI,
+    env: { ...process.env, VITE_DROPBOX_OWNER_USER_ID: "owner" },
   },
 })

@@ -27,6 +27,7 @@ export const utilityPages = {
   "/track-assignment": { title: "Track Your Assignment", description: "Check your assignment progress securely with your reference and private access code." },
   "/dashboard": { title: "Dashboard", description: "Manage your assignments in your Absolute Revision workspace." },
   "/client-submissions": { title: "Client Submissions", description: "Review client submissions in your Absolute Revision workspace." },
+  "/notifications": { title: "Notifications", description: "Review personal workspace notifications in Absolute Revision." },
   "/settings": { title: "Settings", description: "Manage your Absolute Revision account and workspace settings." },
 } as const
 

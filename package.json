@@ -19,6 +19,7 @@
     "assets:fonts": "node scripts/vendor-public-fonts.mjs"
   },
   "dependencies": {
+    "@clnsdzy/notifbox": "file:vendor/clnsdzy-notifbox-0.1.0-rc.2.tgz",
     "@aiden0z/pptx-renderer": "1.4.0",
     "@neondatabase/neon-js": "^0.6.2-beta",
     "@neondatabase/serverless": "^1.1.0",
