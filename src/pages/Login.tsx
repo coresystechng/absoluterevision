@@ -1,3 +1,4 @@
+import { isAuthApiError } from "@neondatabase/neon-js/auth"
 import { useState } from "react"
 import { Navigate, Link, useLocation } from "react-router-dom"
 import { toast } from "sonner"
@@ -13,6 +14,8 @@ import { RoutePending } from "@/components/RoutePending"
 
 import logoImage from "../../img/icon.png"
 import { businessContact } from "@/lib/public-business"
+
+const signInFailureMessage = "Sign-in failed. Please try again."
 
 export function Login() {
   return isNeonAuthConfigured ? <LoginForm /> : <LoginConfigurationMissing />
@@ -102,17 +105,23 @@ function LoginForm() {
           throw error
         }
       } else {
-        await authClient.signIn.email({
+        const result = await authClient.signIn.email({
           email,
           password,
           callbackURL: destination,
         })
+        if (result.error) {
+          toast.error(result.error.message || signInFailureMessage)
+          return
+        }
       }
 
       window.location.assign(destination)
     } catch (error) {
       if (error instanceof SignupInviteError) {
         setInviteMessage(error.message)
+      } else if (!isSignUp && isAuthApiError(error) && typeof error.status === "number" && error.status >= 400 && error.status < 500) {
+        toast.error(error.message || signInFailureMessage)
       } else {
         toast.error("Something went wrong. Try again.")
       }
