@@ -44,9 +44,9 @@ async function mountReader(page: Page, bytes: Buffer, filename: string) {
     import FileReader from '/src/components/FileReader.tsx';
     import '/src/styles/globals.css';
     const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(React.createElement(FileReader, { file: { id: 1, name: ${JSON.stringify(filename)}, sizeBytes: ${bytes.length} }, userId: 'reader', onClose: () => root.unmount() }));
+    const loadFile = async (signal) => (await fetch('/fixture-document', { signal })).arrayBuffer();
+    root.render(React.createElement(FileReader, { file: { name: ${JSON.stringify(filename)}, sizeBytes: ${bytes.length} }, loadFile, onClose: () => root.unmount() }));
   ` }))
-  await page.route("**/src/api/assignment-files.ts*", (route) => route.fulfill({ contentType: "application/javascript", body: `export const readAssignmentFile = async (userId, fileId, signal) => (await fetch('/fixture-document', { signal })).arrayBuffer();` }))
   await page.route("**/fixture-document", (route) => route.fulfill({ contentType: "application/octet-stream", body: bytes }))
   await page.goto("/dashboard")
 }
@@ -55,8 +55,19 @@ for (const format of ["pdf", "docx", "pptx"] as const) test(`reads ${format} in 
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
   const bytes = format === "pdf" ? pdfFile() : format === "pptx" ? await readFile(new URL("./fixtures/pptx-renderer/complex.pptx", import.meta.url)) : await officeFile(format)
-  await mountReader(page, bytes, `Sample.${format}`)
-  await expect(page.getByRole("dialog")).toBeVisible()
+  const filename = `Sample-${"long-name-".repeat(12)}.${format}`
+  await mountReader(page, bytes, filename)
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toBeVisible()
+  const title = dialog.getByRole("heading", { name: filename, exact: true })
+  await expect(title).toHaveCSS("white-space", "nowrap")
+  await expect(title).toHaveCSS("text-overflow", "ellipsis")
+  if (testInfo.project.name === "mobile-chromium") {
+    const bounds = await dialog.boundingBox()
+    const viewport = page.viewportSize()
+    expect(bounds).toMatchObject({ x: 0, y: 0, ...viewport })
+    expect(await dialog.getByRole("button", { name: "Close" }).boundingBox()).toMatchObject({ width: 44, height: 44 })
+  }
   if (format === "docx") {
     await expect(page.frameLocator('iframe[title="Word document"]').getByText("Word reader sample")).toBeVisible()
     expect(await page.locator('iframe[title="Word document"]').getAttribute("sandbox")).toBe("allow-same-origin")

@@ -1,6 +1,6 @@
 import { act, screen, within, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { ClientSubmissionsError, convertClientSubmission, getClientSubmissionDownloadUrl, getClientSubmissions } from "@/api/client-submissions"
+import { ClientSubmissionsError, convertClientSubmission, getClientSubmissionDownloadUrl, getClientSubmissions, readClientSubmissionFile } from "@/api/client-submissions"
 import { Route, Routes } from "react-router-dom"
 import { acquireWorkspace, getWorkspaceGeneration, workspaceKeys } from "@/lib/workspace-cache"
 import { toast } from "sonner"
@@ -9,7 +9,7 @@ import { renderWithRouter } from "@/test/render"
 import type { ClientSubmissionsPage } from "../../shared/client-submissions"
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/api/client-submissions", async (importOriginal) => ({ ...await importOriginal<typeof import("@/api/client-submissions")>(), getClientSubmissions: vi.fn(), getClientSubmissionDownloadUrl: vi.fn(), convertClientSubmission: vi.fn() }))
+vi.mock("@/api/client-submissions", async (importOriginal) => ({ ...await importOriginal<typeof import("@/api/client-submissions")>(), getClientSubmissions: vi.fn(), getClientSubmissionDownloadUrl: vi.fn(), convertClientSubmission: vi.fn(), readClientSubmissionFile: vi.fn() }))
 vi.mock("@/components/Navbar", () => ({ Navbar: () => <nav>Navigation</nav> }))
 vi.mock("@/api/users", () => ({ getOrCreateUser: vi.fn(async (user) => ({ ...user, activeTeamId: 1, dashboardFilters: { types: [], priorities: [], statuses: [] }, createdAt: "2026-01-01" })) }))
 const userProfile = { id: "admin", email: "admin@example.com", displayName: "Admin" }
@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.mocked(getClientSubmissions).mockReset().mockResolvedValue(page)
   vi.mocked(convertClientSubmission).mockReset()
   vi.mocked(getClientSubmissionDownloadUrl).mockReset()
+  vi.mocked(readClientSubmissionFile).mockReset()
   vi.spyOn(window, "open").mockReturnValue(null)
 })
 
@@ -32,6 +33,10 @@ describe("client submissions inbox", () => {
     vi.mocked(getClientSubmissionDownloadUrl).mockResolvedValue({ url: "https://example.com/download" })
     const { user } = renderPage()
     expect(await screen.findByRole("heading", { name: "Test Client" })).toBeVisible()
+    const newLabel = screen.getByText("New submission", { exact: true })
+    expect(newLabel).toHaveClass("sr-only")
+    expect(newLabel.parentElement?.querySelector(".bg-destructive")).toHaveAttribute("aria-hidden", "true")
+    expect(screen.queryByText("New", { exact: true })).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: "client@example.com" })).toHaveAttribute("href", "mailto:client@example.com")
     expect(within(screen.getByRole("list", { name: "Files from Test Client" })).getAllByRole("listitem")).toHaveLength(2)
     await user.click(screen.getByRole("button", { name: "Download figure.png" }))
@@ -45,6 +50,27 @@ describe("client submissions inbox", () => {
     expect(await screen.findByRole("heading", { name: "Admin access required" })).toBeVisible()
     expect(screen.getByRole("button", { name: "Back to dashboard" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Create assignment" })).not.toBeInTheDocument()
+  })
+
+  it("reads a ready text submission as plain text before creating an assignment", async () => {
+    const submission = page.submissions[0]
+    vi.mocked(getClientSubmissions).mockResolvedValue({ ...page, submissions: [{
+      ...submission,
+      files: [{ ...submission.files[0], name: "brief.txt", mimeType: "text/plain" }, submission.files[1]],
+    }] })
+    const contents = "Project brief — draft & sources\n<b>Example markup</b>"
+    vi.mocked(readClientSubmissionFile).mockResolvedValue(new TextEncoder().encode(contents).buffer)
+    const { user } = renderPage()
+    await user.click(await screen.findByRole("button", { name: "View brief.txt" }))
+    const reader = await screen.findByRole("dialog", { name: "brief.txt" })
+    expect(await within(reader).findByText(/Project brief/)).toHaveTextContent("<b>Example markup</b>")
+    expect(reader.querySelector("b")).toBeNull()
+    expect(readClientSubmissionFile).toHaveBeenCalledWith(submission.id, 0, expect.any(AbortSignal))
+    expect(convertClientSubmission).not.toHaveBeenCalled()
+    await user.click(within(reader).getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Create assignment" })).toBeEnabled()
+    expect(screen.queryByRole("button", { name: "View figure.png" })).not.toBeInTheDocument()
   })
 
   it("creates an assignment with the chosen assignee and keeps the dialog open on failure", async () => {
@@ -64,9 +90,13 @@ describe("client submissions inbox", () => {
     vi.mocked(getClientSubmissions).mockResolvedValue({ ...page, submissions: [{ ...page.submissions[0], files: [{ ...page.submissions[0].files[0], status: "pending" }] }] })
     const { user } = renderPage()
     expect(await screen.findByRole("button", { name: "Create assignment" })).toBeDisabled()
+    expect(screen.getByText("Uploading", { exact: true })).toBeVisible()
+    expect(screen.queryByText("New submission", { exact: true })).not.toBeInTheDocument()
     vi.mocked(getClientSubmissions).mockResolvedValue({ ...page, submissions: [{ ...page.submissions[0], convertedAt: "2026-10-12T11:00:00Z", assignmentId: 42 }] })
     await user.click(screen.getByRole("button", { name: "Refresh" }))
     expect(await screen.findByRole("link", { name: "Open assignment" })).toHaveAttribute("href", "/assignments/42")
+    expect(screen.getByText("Assignment created", { exact: true })).toBeVisible()
+    expect(screen.queryByText("New submission", { exact: true })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Create assignment" })).not.toBeInTheDocument()
   })
 

@@ -5,9 +5,8 @@ const dbMocks = vi.hoisted(() => ({
   query: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => dbMocks)
-
-import { getOrCreateUser, updateActiveTeamSelection, updateDashboardFilters } from "@/api/users"
+import { workspaceUsers } from "../../server/api/workspace-users"
+const { getOrCreateUser, updateActiveTeamSelection, updateDashboardFilters } = workspaceUsers(dbMocks.query)
 
 function userRow(activeTeamId: number) {
   return {

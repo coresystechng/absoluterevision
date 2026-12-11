@@ -1,15 +1,18 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { Loader2, ZoomIn, ZoomOut } from "lucide-react"
-import { readAssignmentFile } from "@/api/assignment-files"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { StatePanel } from "@/components/StatePanel"
+import { cn } from "@/lib/utils"
 import { getReaderFormat, maxReaderBytes } from "../../shared/file-reader"
-import type { AssignmentFile } from "@/types"
 
 const PresentationReader = lazy(() => import("@/components/PresentationReader"))
 
-export default function FileReader({ file, userId, onClose }: { file: AssignmentFile; userId: string; onClose: () => void }) {
+export default function FileReader({ file, loadFile, onClose }: {
+  file: { name: string; sizeBytes: number }
+  loadFile: (signal: AbortSignal) => Promise<ArrayBuffer>
+  onClose: () => void
+}) {
   const [data, setData] = useState<ArrayBuffer | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -21,7 +24,7 @@ export default function FileReader({ file, userId, onClose }: { file: Assignment
     setData(null)
     setError(null)
     if (file.sizeBytes > maxReaderBytes) { setError("The reader supports files up to 25 MB. Download this file to open it."); return }
-    readAssignmentFile(userId, file.id, controller.signal).then((bytes) => {
+    loadFile(controller.signal).then((bytes) => {
       if (!controller.signal.aborted) {
         if (bytes.byteLength > maxReaderBytes) throw new Error("This file is too large to read in the app.")
         setData(bytes)
@@ -30,32 +33,67 @@ export default function FileReader({ file, userId, onClose }: { file: Assignment
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load this file.")
     })
     return () => controller.abort()
-  }, [file.id, file.sizeBytes, userId, attempt])
+  }, [file.sizeBytes, loadFile, attempt])
+
+  let content = <Loading />
+  if (error) {
+    content = <StatePanel tone="error" title="Could not open preview" description={error} primaryAction={{ label: "Try again", onClick: () => setAttempt((value) => value + 1) }} live="assertive" />
+  } else if (data) {
+    switch (format) {
+      case "pdf":
+        content = <PdfReader data={data} zoom={zoom} onError={setError} scrollContainer={scrollContainer} />
+        break
+      case "pptx":
+        content = <Suspense fallback={<Loading />}><PresentationReader data={data} zoom={zoom} scrollContainer={scrollContainer} onError={setError} /></Suspense>
+        break
+      case "docx":
+        content = <OfficeReader data={data} zoom={zoom} onError={setError} />
+        break
+      case "txt":
+        content = <TextReader data={data} zoom={zoom} />
+        break
+      default:
+        content = <StatePanel title="Preview unavailable" description="Download this file to open it." />
+    }
+  }
 
   return <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-    <DialogContent className="flex h-[90dvh] max-h-[90dvh] w-[calc(100%-1rem)] max-w-6xl flex-col gap-3 overflow-hidden p-4 sm:p-6">
-      <DialogHeader className="min-w-0 pr-8">
-        <DialogTitle className="truncate">{file.name}</DialogTitle>
-        <DialogDescription>{format === "pptx" ? "Slide preview. Some fonts, effects, and media may differ from PowerPoint." : "Read this file without leaving your assignment."}</DialogDescription>
+    <DialogContent className={cn(
+      "flex h-dvh max-h-dvh w-full max-w-6xl flex-col gap-2 overflow-hidden p-3",
+      "max-sm:inset-0 max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
+      "max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:pt-[max(0.75rem,env(safe-area-inset-top))]",
+      "sm:h-[90dvh] sm:max-h-[90dvh] sm:w-[calc(100%-2rem)] sm:gap-3 sm:p-6",
+      "[&>button:last-child]:right-2 [&>button:last-child]:top-[max(0.5rem,env(safe-area-inset-top))]",
+      "[&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center",
+      "sm:[&>button:last-child]:right-3 sm:[&>button:last-child]:top-3",
+    )}>
+      <DialogHeader className="min-w-0 pr-11">
+        <DialogTitle className="truncate" title={file.name}>{file.name}</DialogTitle>
+        <DialogDescription>{format === "pptx" ? "Slide preview. Some fonts, effects, and media may differ from PowerPoint." : "Read this file in the app."}</DialogDescription>
       </DialogHeader>
-      <div className="flex items-center gap-2 border-b pb-3" role="toolbar" aria-label="Reader zoom">
-        <Button variant="outline" size="sm" aria-label="Zoom out" disabled={zoom <= 0.5} onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}><ZoomOut className="h-4 w-4" /></Button>
+      <div className="flex shrink-0 items-center gap-2 border-b pb-2 sm:pb-3" role="toolbar" aria-label="Reader zoom">
+        <Button variant="outline" size="sm" className="h-11 w-11 px-0 sm:h-9 sm:w-10" aria-label="Zoom out" title="Zoom out" disabled={zoom <= 0.5} onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}><ZoomOut className="h-4 w-4" /></Button>
         <span className="w-12 text-center text-sm" aria-live="polite">{Math.round(zoom * 100)}%</span>
-        <Button variant="outline" size="sm" aria-label="Zoom in" disabled={zoom >= 2} onClick={() => setZoom((value) => Math.min(2, value + 0.25))}><ZoomIn className="h-4 w-4" /></Button>
+        <Button variant="outline" size="sm" className="h-11 w-11 px-0 sm:h-9 sm:w-10" aria-label="Zoom in" title="Zoom in" disabled={zoom >= 2} onClick={() => setZoom((value) => Math.min(2, value + 0.25))}><ZoomIn className="h-4 w-4" /></Button>
       </div>
-      <div ref={scrollContainer} role="region" aria-label="Document content" tabIndex={0} className="min-h-0 flex-1 overflow-auto rounded-md border bg-muted/30">
-        {error ? <StatePanel tone="error" title="Could not open preview" description={error} primaryAction={{ label: "Try again", onClick: () => setAttempt((value) => value + 1) }} live="assertive" /> : !data ? <Loading /> : format === "pdf" ? <PdfReader data={data} zoom={zoom} onError={setError} scrollContainer={scrollContainer} /> : format === "pptx" ? <Suspense fallback={<Loading />}><PresentationReader data={data} zoom={zoom} scrollContainer={scrollContainer} onError={setError} /></Suspense> : format ? <OfficeReader data={data} zoom={zoom} onError={setError} /> : <StatePanel title="Preview unavailable" description="Download this file to open it." />}
+      <div ref={scrollContainer} role="region" aria-label="Document content" tabIndex={0} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain rounded-md border bg-muted/30">
+        {content}
       </div>
     </DialogContent>
   </Dialog>
 }
 
-function Loading() { return <div role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading document...</div> }
+function Loading() { return <div role="status" className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground sm:p-10"><Loader2 className="h-4 w-4 animate-spin" />Loading document...</div> }
+
+function TextReader({ data, zoom }: { data: ArrayBuffer; zoom: number }) {
+  const content = useMemo(() => new TextDecoder().decode(data), [data])
+  return <pre className="whitespace-pre-wrap wrap-anywhere p-4 leading-relaxed sm:p-6" style={{ fontSize: `${0.875 * zoom}rem` }}>{content}</pre>
+}
 
 function PdfReader({ data, zoom, onError, scrollContainer }: { data: ArrayBuffer; zoom: number; onError: (message: string) => void; scrollContainer: React.RefObject<HTMLDivElement> }) {
   const [document, setDocument] = useState<import("pdfjs-dist").PDFDocumentProxy | null>(null)
   const [aspectRatio, setAspectRatio] = useState(792 / 612)
-  const [width, setWidth] = useState(760)
+  const [width, setWidth] = useState<number | null>(null)
   const container = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let disposed = false
@@ -76,12 +114,12 @@ function PdfReader({ data, zoom, onError, scrollContainer }: { data: ArrayBuffer
   }, [data, onError])
   useEffect(() => {
     if (!container.current) return
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(240, entry.contentRect.width - 24)))
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(1, entry.contentRect.width - 16)))
     observer.observe(container.current)
     return () => observer.disconnect()
   }, [])
   return <div ref={container} className="min-h-full">
-    {!document ? <Loading /> : <div className="w-max min-w-full space-y-4 p-3">
+    {!document || width === null ? <Loading /> : <div className="w-max min-w-full space-y-4 p-2">
       {Array.from({ length: document.numPages }, (_, index) => <PdfPage key={index} document={document} page={index + 1} width={Math.min(width, 1000) * zoom} aspectRatio={aspectRatio} scrollContainer={scrollContainer} onError={onError} />)}
     </div>}
   </div>
@@ -198,6 +236,6 @@ function OfficeReader({ data, zoom, onError }: { data: ArrayBuffer; zoom: number
   return <div className="relative min-h-full">
     {!loaded ? <div className="absolute inset-x-0 top-0"><Loading /></div> : null}
     <iframe ref={frame} title="Word document" sandbox="allow-same-origin" onLoad={() => setReady(true)} style={{ height: frameHeight }} className={`block min-h-96 w-full border-0 bg-white ${loaded ? "" : "invisible"}`}
-      srcDoc={'<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; font-src data: blob:; base-uri \'none\'; form-action \'none\'"><style>html{overflow-y:hidden}body{margin:0;color:#111;background:white;font-family:Arial,sans-serif}a{pointer-events:none}img,svg{max-width:100%}.docx-wrapper{padding:12px!important;background:#f1f1f1!important}.docx-wrapper>section.docx{width:auto!important;max-width:100%;padding:24px!important;box-sizing:border-box}</style></head><body></body></html>'} />
+      srcDoc={'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; font-src data: blob:; base-uri \'none\'; form-action \'none\'"><style>html{overflow-y:hidden}body{margin:0;color:#111;background:white;font-family:Arial,sans-serif}a{pointer-events:none}img,svg{max-width:100%}.docx-wrapper{padding:12px!important;background:#f1f1f1!important}.docx-wrapper>section.docx{width:auto!important;max-width:100%;padding:24px!important;box-sizing:border-box}@media(max-width:40rem){.docx-wrapper{padding:4px!important}.docx-wrapper>section.docx{padding:12px!important;overflow-wrap:anywhere}.docx-wrapper table{max-width:100%}}</style></head><body></body></html>'} />
   </div>
 }

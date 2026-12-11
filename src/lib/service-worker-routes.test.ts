@@ -8,6 +8,7 @@ describe("static navigation documents", () => {
     ["/sign-in/", "_pages/login.html"], ["/sign-up", "_pages/sign-up.html"],
     ["/dashboard///", "_pages/dashboard.html"], ["/settings", "_pages/settings.html"],
     ["/client-submissions", "_pages/client-submissions.html"],
+    ["/notifications", "_pages/notifications.html"],
     ["/document-upload", "_pages/document-upload.html"], ["/track-assignment", "_pages/track-assignment.html"],
     ["/assignments/42", "_pages/assignment.html"], ["/assignments/example///", "_pages/assignment.html"],
   ])("maps %s to %s", (pathname, document) => expect(getNavigationDocument(pathname)).toBe(document))

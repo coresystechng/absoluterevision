@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { MoreHorizontal, Pencil, Plus, Trash2, UserMinus, UserPlus, UsersRound } from "lucide-react"
+import { ArrowLeft, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, UserPlus, UsersRound } from "lucide-react"
+import { useLocation, useNavigate } from "react-router-dom"
 
 import { removeAll } from "@/api/assignments"
+import { canUseNotifications } from "@/api/notifications"
 import {
   updateActiveTeamSelection,
   updateDashboardFilters,
@@ -12,6 +14,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { SignupInvitations } from "@/components/SignupInvitations"
 import { MultiSelectFilter } from "@/components/MultiSelectFilter"
 import { Navbar } from "@/components/Navbar"
+import { NotificationPushSettings } from "@/components/NotificationPushSettings"
+import { NotificationSoundSettings } from "@/components/NotificationSoundSettings"
 import { StatePanel } from "@/components/StatePanel"
 import { ThemeToggle } from "@/components/ThemeToggle"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -88,6 +92,8 @@ export function Settings({
   onSignOut: () => void | Promise<void>
 }) {
   const { profile, updateProfile: patchProfile, client } = useWorkspace()
+  const { state } = useLocation()
+  const navigate = useNavigate()
   const [displayName, setDisplayName] = useState(profile.displayName ?? "")
   const [isSaving, setIsSaving] = useState(false)
   const [dashboardFilters, setDashboardFilters] = useState<DashboardFilterPreferences>(
@@ -321,6 +327,19 @@ export function Settings({
       />
       <main className="mx-auto grid max-w-4xl gap-6 px-4 py-6">
         <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mb-3"
+            onClick={() => {
+              if (state?.fromApp === true) navigate(-1)
+              else navigate("/dashboard", { replace: true })
+            }}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back
+          </Button>
           <h1 className="text-3xl font-semibold tracking-normal">Settings</h1>
           <p className="mt-1 text-sm text-muted-foreground">Manage your profile and workspace preferences.</p>
         </div>
@@ -343,15 +362,28 @@ export function Settings({
               <Label htmlFor="email">Email</Label>
               <Input id="email" value={user.email} readOnly />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="accountId">Account ID</Label>
-              <Input id="accountId" value={user.id.slice(-6)} readOnly />
-            </div>
+            <dl className="grid gap-2">
+              <dt className="text-sm font-medium">Account ID</dt>
+              <dd className="font-mono text-sm text-muted-foreground">{user.id.slice(-6)}</dd>
+            </dl>
             <Button className="w-fit" onClick={() => void saveProfile()} disabled={isSaving}>
               {isSaving ? "Saving..." : "Save profile"}
             </Button>
           </CardContent>
         </Card>
+
+        {canUseNotifications(user.id) && (
+          <Card id="notifications">
+            <CardHeader>
+              <CardTitle>Notifications</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              <NotificationPushSettings />
+              <Separator />
+              <NotificationSoundSettings key={user.id} userId={user.id} />
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardHeader>
