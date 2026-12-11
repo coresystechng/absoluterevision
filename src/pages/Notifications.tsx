@@ -19,7 +19,12 @@ function formatNotificationDate(value: string) {
 
 function notificationLink(item: NotificationItem) {
   if (item.type === "submission.ready") return "/client-submissions"
-  if (item.type !== "assignment.status-changed" && item.type !== "assignment.progress-changed") return null
+  if (
+    item.type !== "assignment.status-changed" &&
+    item.type !== "assignment.progress-changed" &&
+    item.type !== "assignment.details-changed" &&
+    item.type !== "assignment.file-uploaded"
+  ) return null
 
   // Notifbox exposes the event key but has no dedicated assignment ID field.
   const [type, assignmentId, transitionId, ...extra] = item.eventKey.split(":")

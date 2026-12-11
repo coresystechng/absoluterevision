@@ -187,13 +187,17 @@ function normalizeActorName(actorName?: string | null) {
   return actorName?.trim() || "Someone"
 }
 
+function refreshNotifications() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(notificationsChangedEvent))
+}
+
 function refreshNotificationsOnWorkflowChange(
   previous: Assignment,
   status: AssignmentStatus,
   progressStage: AssignmentProgressStage,
 ) {
-  if ((previous.status !== status || previous.progressStage !== progressStage) && typeof window !== "undefined") {
-    window.dispatchEvent(new Event(notificationsChangedEvent))
+  if (previous.status !== status || previous.progressStage !== progressStage) {
+    refreshNotifications()
   }
 }
 
@@ -566,7 +570,7 @@ export async function update(userId: string, id: number, input: AssignmentInput,
       return null
     }
 
-    refreshNotificationsOnWorkflowChange(previous, data.status, data.progressStage)
+    refreshNotifications()
     const updated = await getById(userId, id)
     if (!updated) {
       return null

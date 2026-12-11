@@ -1,5 +1,6 @@
 import { createInboxHandler, createNotifboxServer, type InboxAdapter, type InboxScope, type PublishEvent } from "@clnsdzy/notifbox/server"
 
+import { assignmentFileNotificationSchema } from "./assignment-file-notifications.js"
 import { assignmentStatusNotificationSchema, visibleAssignmentNotification } from "./assignment-status-notifications.js"
 import { query as defaultQuery } from "./db.js"
 import { HttpError, getRequestOrigin, readRawBody, type ApiRequest, type ApiResponse } from "./http.js"
@@ -187,12 +188,14 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
       END $function$
     $ready_ddl$;
     ${assignmentStatusNotificationSchema}
+    ${assignmentFileNotificationSchema}
     REVOKE ALL ON SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL TABLES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.publish_notification(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT[], UUID) FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.publish_submission_ready(UUID, TEXT) FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.record_assignment_status_change() FROM PUBLIC, ${role};
+    REVOKE ALL ON FUNCTION notifbox_private.record_assignment_file_upload(INTEGER, INTEGER) FROM PUBLIC, ${role};
   END $migration$`)
   const access = await query<{ unsafe: boolean }>(`SELECT
     has_schema_privilege($1, 'notifbox_private', 'USAGE') OR
@@ -201,7 +204,8 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     has_function_privilege($1, 'notifbox_private.publish_notification(text,text,text,text,text,text[],uuid)', 'EXECUTE') OR
     has_function_privilege($1, 'notifbox_private.publish_submission_ready(uuid,text)', 'EXECUTE') OR
     has_table_privilege($1, 'notifbox_private.assignment_status_inbox', 'SELECT, INSERT, UPDATE, DELETE') OR
-    has_function_privilege($1, 'notifbox_private.record_assignment_status_change()', 'EXECUTE') AS unsafe`, [browserRole])
+    has_function_privilege($1, 'notifbox_private.record_assignment_status_change()', 'EXECUTE') OR
+    has_function_privilege($1, 'notifbox_private.record_assignment_file_upload(integer,integer)', 'EXECUTE') AS unsafe`, [browserRole])
   if (!access[0] || access[0].unsafe) throw new HttpError(503, "Remove browser access to the private notification store.")
   if (ownerUserId) {
     await query(`INSERT INTO notifbox_private.assignment_status_inbox (owner_user_id) VALUES ($1)

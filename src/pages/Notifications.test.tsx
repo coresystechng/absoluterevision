@@ -67,22 +67,24 @@ describe("Notifications", () => {
   })
 
   it.each([
-    ["status", "42", "The status changed to Completed."],
-    ["progress", "43", "The progress changed to Review."],
-  ])("opens the affected assignment after marking the %s notification read", async (change, assignmentId, body) => {
+    ["status-changed", "Assignment status changed", "42", "The status changed to Completed."],
+    ["progress-changed", "Assignment progress changed", "43", "The progress changed to Review."],
+    ["details-changed", "Assignment details changed", "44", "The due date changed."],
+    ["file-uploaded", "Assignment file uploaded", "45", "A file was added to the assignment."],
+  ])("opens the affected assignment after marking the %s notification read", async (change, title, assignmentId, body) => {
     const user = userEvent.setup()
     let resolveRead!: (changed: boolean) => void
     mocks.markRead.mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveRead = resolve }))
     mocks.getInboxPage.mockResolvedValue({ items: [{
       ...item,
       id: "n2",
-      eventKey: `assignment.${change}-changed:${assignmentId}:17`,
-      type: `assignment.${change}-changed`,
-      title: `Assignment ${change} changed`,
+      eventKey: `assignment.${change}:${assignmentId}:17`,
+      type: `assignment.${change}`,
+      title,
       body,
     }], nextCursor: null })
     renderPage()
-    expect(await screen.findByRole("heading", { name: `Assignment ${change} changed` })).toBeVisible()
+    expect(await screen.findByRole("heading", { name: title })).toBeVisible()
     expect(screen.getByText(body)).toBeVisible()
     const link = screen.getByRole("link", { name: "View assignment" })
     const destination = `/assignments/${assignmentId}`

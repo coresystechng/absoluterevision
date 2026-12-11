@@ -440,8 +440,13 @@ export async function saveAssignmentFile(input: {
   webContentLink: string | null
 }) {
   await initFilesDb()
+  const notifyOwner = Boolean(process.env.DROPBOX_OWNER_USER_ID?.trim())
+  if (notifyOwner) {
+    const { initNotifboxDb } = await import("./notifications.js")
+    await initNotifboxDb()
+  }
   const rows = await query<AssignmentFileRow>(
-    `INSERT INTO assignment_files
+    `WITH saved AS (INSERT INTO assignment_files
        (
          assignment_id,
          user_id,
@@ -469,7 +474,9 @@ export async function saveAssignmentFile(input: {
          web_content_link = EXCLUDED.web_content_link,
          status = 'ready',
          updated_at = NOW()
-     RETURNING *`,
+     RETURNING *)
+     SELECT saved.*${notifyOwner ? ", notifbox_private.record_assignment_file_upload(saved.id, saved.assignment_id)" : ""}
+     FROM saved`,
     [
       input.assignmentId,
       input.userId,

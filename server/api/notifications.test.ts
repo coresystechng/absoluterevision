@@ -22,7 +22,9 @@ beforeAll(async () => {
     CREATE TABLE assignments (
       id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, status TEXT NOT NULL,
       progress_stage TEXT NOT NULL DEFAULT 'ai-draft',
-      title TEXT NOT NULL DEFAULT 'Research brief', category TEXT NOT NULL DEFAULT 'Assignment'
+      title TEXT NOT NULL DEFAULT 'Research brief', category TEXT NOT NULL DEFAULT 'Assignment',
+      user_id TEXT NOT NULL DEFAULT 'owner', assignee_user_id TEXT, priority TEXT NOT NULL DEFAULT 'medium',
+      notes TEXT, due_date DATE, due_time TIME, updated_at TIMESTAMPTZ
     );
     CREATE TABLE team_memberships (
       team_id INTEGER NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (team_id, user_id)
@@ -92,8 +94,7 @@ describe("private Notifbox PostgreSQL adapter", () => {
       UPDATE assignments SET progress_stage = 'concept' WHERE id = 101;
       UPDATE assignments SET progress_stage = 'drafts', status = 'ongoing' WHERE id = 101;
       UPDATE assignments SET progress_stage = 'grammar-check' WHERE id = 102;
-      UPDATE assignments SET progress_stage = 'main-design' WHERE id = 101;
-      UPDATE assignments SET title = 'New design brief' WHERE id = 101;
+      UPDATE assignments SET progress_stage = 'main-design', title = 'New design brief' WHERE id = 101;
       RESET ROLE;
     `)
     const inbox = createInboxAdapter(query)
@@ -101,11 +102,48 @@ describe("private Notifbox PostgreSQL adapter", () => {
     const events = await inbox.listInbox(scope)
     expect(events).toMatchObject([
       {
-        type: "assignment.progress-changed", title: "New design brief", body: "Progress: Drafts → Main Design",
+        type: "assignment.progress-changed", title: "New design brief",
+        body: "Progress: Drafts → Main Design\nTitle: Research brief → New design brief",
         eventKey: expect.stringMatching(/^assignment\.progress-changed:101:/),
       },
       { type: "assignment.status-changed", title: "New design brief", body: "Status: Not Started → Ongoing\nProgress: Concept → Drafts" },
       { type: "assignment.status-changed", title: "New design brief", body: "Not Started" },
+    ])
+    expect(await inbox.getUnreadCount(scope)).toBe(3)
+  })
+
+  it("records one details alert per update and limits the historical data to the owner's teams", async () => {
+    await pg.exec(`
+      INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
+      INSERT INTO assignments (id, team_id, status, title, category) VALUES
+        (101, 1, 'ongoing', 'Original', 'writing'),
+        (102, 2, 'not-started', 'Restricted title', 'Assignment');
+      UPDATE assignments SET category = 'Copywriting', assignee_user_id = 'owner' WHERE id = 101;
+      UPDATE assignments SET updated_at = NOW(), title = 'Original' WHERE id = 101;
+      UPDATE assignments SET notes = 'intake notes' WHERE id = 102;
+      UPDATE assignments SET title = 'Revised', notes = 'private discussion', category = 'Assignment',
+        due_date = '2026-12-18', due_time = '13:45', priority = 'high', assignee_user_id = 'new-assignee'
+      WHERE id = 101;
+      UPDATE assignments SET due_time = '16:30', status = 'completed', progress_stage = 'final-review' WHERE id = 101;
+      UPDATE assignments SET team_id = 1, title = 'Shared title', status = 'ongoing' WHERE id = 102;
+    `)
+    const inbox = createInboxAdapter(query)
+    const scope = { workspaceId: "intake/owner", recipientId: "owner" }
+    const events = await inbox.listInbox(scope)
+    expect(events).toMatchObject([
+      {
+        type: "assignment.details-changed", title: "Shared title",
+        body: "Updated: Team",
+      },
+      {
+        type: "assignment.status-changed", title: "Revised",
+        body: "Status: Ongoing → Completed\nProgress: AI Draft → Final Review\nDeadline: 2026-12-18 13:45 → 2026-12-18 16:30",
+      },
+      {
+        type: "assignment.details-changed", title: "Revised",
+        body: "Title: Original → Revised\nDeadline: No deadline → 2026-12-18 13:45\nUpdated: Assignee, Type, Priority, Notes",
+        eventKey: expect.stringMatching(/^assignment\.details-changed:101:/),
+      },
     ])
     expect(await inbox.getUnreadCount(scope)).toBe(3)
   })

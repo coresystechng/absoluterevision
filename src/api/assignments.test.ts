@@ -13,6 +13,7 @@ import { notificationsChangedEvent } from "@/api/notifications"
 import {
   getAll,
   getById,
+  update,
   updateProgressStage,
   updateStatus,
 } from "@/api/assignments"
@@ -115,6 +116,26 @@ describe("assignment access control", () => {
       progressStage: "final-review",
       progress: 100,
     })
+  })
+
+  it("refreshes the inbox after an assignment detail edit", async () => {
+    const listener = vi.fn()
+    window.addEventListener(notificationsChangedEvent, listener, { once: true })
+    dbMocks.query
+      .mockResolvedValueOnce([assignmentRow()])
+      .mockResolvedValueOnce([{ id: 1 }])
+      .mockResolvedValueOnce([{ id: 2 }])
+      .mockResolvedValueOnce([{ id: 42 }])
+      .mockResolvedValueOnce([assignmentRow({ title: "Revised research summary" })])
+      .mockResolvedValueOnce([])
+
+    await expect(update("admin-user", 42, {
+      title: "Revised research summary",
+      category: "Assignment",
+      status: "ongoing",
+      progressStage: "humaned",
+    })).resolves.toMatchObject({ title: "Revised research summary" })
+    expect(listener).toHaveBeenCalledOnce()
   })
 
   it("uses the Design workflow when an admin updates progress", async () => {
