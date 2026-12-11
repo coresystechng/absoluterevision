@@ -16,7 +16,6 @@ vi.mock("@/hooks/useTeams", () => ({ useTeams: () => ({ members: [] }) }))
 vi.mock("@/components/Navbar", () => ({ Navbar: () => <nav>Navigation</nav> }))
 vi.mock("@/components/AssignmentFiles", () => ({ AssignmentFiles: () => <div>Files section</div> }))
 vi.mock("@/components/AssignmentDialog", () => ({ AssignmentDialog: () => null }))
-vi.mock("@/components/ConfirmDialog", () => ({ ConfirmDialog: ({ children }: { children: React.ReactNode }) => children }))
 
 const getById = vi.mocked(assignmentApi.getById)
 const getActivities = vi.mocked(assignmentApi.getActivities)
@@ -90,6 +89,25 @@ describe("AssignmentView load states", () => {
     expect(screen.queryByRole("heading", { name: "Workflow" })).not.toBeInTheDocument()
   })
 
+  it("opens the delete confirmation from the assignment actions menu", async () => {
+    getById.mockResolvedValue(assignment)
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const interaction = userEvent.setup()
+    renderView()
+
+    const menu = await screen.findByRole("button", { name: "Assignment actions" })
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
+    expect(within(menu.parentElement!).getByRole("link", { name: "Dashboard" })).toBeVisible()
+    await interaction.click(menu)
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeVisible()
+    await interaction.click(screen.getByRole("menuitem", { name: "Delete" }))
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete assignment?" })
+    await interaction.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(assignmentApi.remove).not.toHaveBeenCalled()
+  })
+
   it("ignores stale responses after the route id changes", async () => {
     let resolveOld!: (value: Assignment | null) => void
     getById.mockReturnValueOnce(new Promise((done) => { resolveOld = done })).mockResolvedValueOnce({ ...assignment, id: 43, title: "Current assignment" })
@@ -137,7 +155,7 @@ describe("AssignmentView load states", () => {
     renderView(); await screen.findByRole("heading", { name: "Research brief" })
     expect(screen.getByText("No notes added.")).toBeVisible()
     expect(screen.getAllByText("No deadline").length).toBeGreaterThan(0)
-    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Assignment actions" })).not.toBeInTheDocument()
     expect(screen.queryByRole("combobox", { name: "Status" })).not.toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Client tracking" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Copy tracking details" })).not.toBeInTheDocument()

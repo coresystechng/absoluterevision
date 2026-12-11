@@ -305,15 +305,21 @@ export async function listClientSubmissions(userId: string, options: { search: s
 }
 
 export async function getSubmissionDownloadFile(userId: string, submissionId: unknown, index: unknown) {
+  const file = await getSubmissionFile(userId, submissionId, index)
+  return file.providerFileId
+}
+
+export async function getSubmissionFile(userId: string, submissionId: unknown, index: unknown) {
   const owner = await requireSubmissionsAdmin(userId)
   const id = validateSubmissionId(submissionId)
   const fileIndex = Number(index)
   if (index === null || index === undefined || !Number.isInteger(fileIndex) || fileIndex < 0 || fileIndex > 2) throw new HttpError(400, "Select a valid file.")
-  const rows = await query<{ provider_file_id: string }>(`SELECT f.provider_file_id FROM client_submissions s
+  const rows = await query<{ name: string; sizeBytes: number | string; providerFileId: string }>(`SELECT COALESCE(f.uploaded_name, f.name) AS name,
+    f.size_bytes AS "sizeBytes", f.provider_file_id AS "providerFileId" FROM client_submissions s
     JOIN client_submission_files f ON f.submission_id = s.id WHERE ${visibleSubmission}
     AND s.id = $3 AND f.file_index = $4 AND f.status = 'ready'`, [userId, owner, id, fileIndex])
   if (!rows[0]) throw new HttpError(404, "File not found.")
-  return rows[0].provider_file_id
+  return { ...rows[0], sizeBytes: Number(rows[0].sizeBytes) }
 }
 
 export function normalizeSubmissionAssignment(body: Record<string, unknown>): SubmissionAssignmentInput {

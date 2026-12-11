@@ -27,7 +27,6 @@ vi.mock("@/api/notifications", () => ({
   notificationsChangedEvent: "absolute-revision:notifications-changed",
 }))
 vi.mock("@/components/Navbar", () => ({ Navbar: () => <div data-testid="navbar" /> }))
-vi.mock("@/components/NotificationPushSettings", () => ({ NotificationPushSettings: () => null }))
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError, info: mocks.toastInfo } }))
 
 const owner = { id: "owner", email: "owner@example.com", displayName: "Owner" }

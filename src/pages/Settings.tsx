@@ -3,6 +3,7 @@ import { toast } from "sonner"
 import { MoreHorizontal, Pencil, Plus, Trash2, UserMinus, UserPlus, UsersRound } from "lucide-react"
 
 import { removeAll } from "@/api/assignments"
+import { canUseNotifications } from "@/api/notifications"
 import {
   updateActiveTeamSelection,
   updateDashboardFilters,
@@ -12,6 +13,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { SignupInvitations } from "@/components/SignupInvitations"
 import { MultiSelectFilter } from "@/components/MultiSelectFilter"
 import { Navbar } from "@/components/Navbar"
+import { NotificationPushSettings } from "@/components/NotificationPushSettings"
+import { NotificationSoundSettings } from "@/components/NotificationSoundSettings"
 import { StatePanel } from "@/components/StatePanel"
 import { ThemeToggle } from "@/components/ThemeToggle"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -343,15 +346,28 @@ export function Settings({
               <Label htmlFor="email">Email</Label>
               <Input id="email" value={user.email} readOnly />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="accountId">Account ID</Label>
-              <Input id="accountId" value={user.id.slice(-6)} readOnly />
-            </div>
+            <dl className="grid gap-2">
+              <dt className="text-sm font-medium">Account ID</dt>
+              <dd className="font-mono text-sm text-muted-foreground">{user.id.slice(-6)}</dd>
+            </dl>
             <Button className="w-fit" onClick={() => void saveProfile()} disabled={isSaving}>
               {isSaving ? "Saving..." : "Save profile"}
             </Button>
           </CardContent>
         </Card>
+
+        {canUseNotifications(user.id) && (
+          <Card id="notifications">
+            <CardHeader>
+              <CardTitle>Notifications</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              <NotificationPushSettings />
+              <Separator />
+              <NotificationSoundSettings key={user.id} userId={user.id} />
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardHeader>

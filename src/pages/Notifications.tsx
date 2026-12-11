@@ -5,7 +5,6 @@ import { toast } from "sonner"
 
 import { canUseNotifications, createNotificationsClient, notificationsChangedEvent, type NotificationItem, type NotificationPage } from "@/api/notifications"
 import { Navbar } from "@/components/Navbar"
-import { NotificationPushSettings } from "@/components/NotificationPushSettings"
 import { StatePanel } from "@/components/StatePanel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -163,8 +162,6 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
             <Button variant="outline" onClick={() => void markAllRead()} disabled={busy !== null || isLoading || !page || (!page.items.some((item) => item.readAt === null) && !page.nextCursor)}><CheckCheck className="h-4 w-4" />Mark all read</Button>
           </div>
         </div>
-
-        <NotificationPushSettings />
 
         {error ? (
           <StatePanel context="page" tone="error" icon={Bell} title="Could not load notifications" description={error.message} primaryAction={{ label: "Try again", onClick: () => void load() }} live="assertive" />

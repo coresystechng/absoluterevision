@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import { removeAll } from "@/api/assignments"
 import * as users from "@/api/users"
@@ -11,8 +11,52 @@ vi.mock("@/api/users", () => ({ getOrCreateUser: vi.fn(), updateProfile: vi.fn()
 vi.mock("@/api/teams", () => ({ getTeams: vi.fn(), getTeamMembers: vi.fn() }))
 vi.mock("@/components/Navbar", () => ({ Navbar: () => <nav>Navigation</nav> }))
 vi.mock("@/components/SignupInvitations", () => ({ SignupInvitations: () => null }))
+vi.mock("@/api/notifications", () => ({ canUseNotifications: (id: string) => id === "A" }))
 const user = { id: "A", email: "a@example.com", displayName: "Alice" }
 const profile = { ...user, activeTeamId: 1, dashboardFilters: { types: [], priorities: [], statuses: [] }, createdAt: "2026-01-01" }
+
+it("shows the account ID as text and groups the owner's notification preferences", async () => {
+  const sources: Array<string | null> = []
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+    sources.push(this.getAttribute("src"))
+    return Promise.resolve()
+  })
+  vi.mocked(users.getOrCreateUser).mockResolvedValue(profile)
+  vi.mocked(teams.getTeams).mockResolvedValue([])
+  vi.mocked(teams.getTeamMembers).mockResolvedValue([])
+  try {
+    const settings = <Settings user={user} onSignOut={vi.fn()} />
+    const { user: interaction, unmount } = renderWithRouter(settings, { workspaceUser: user })
+    await screen.findByText("Account ID")
+    expect(screen.queryByRole("textbox", { name: "Account ID" })).not.toBeInTheDocument()
+    expect(screen.getByText("Notifications", { exact: true })).toBeInTheDocument()
+    expect(screen.getByText("Browser push", { exact: true })).toBeInTheDocument()
+    const soundSwitch = screen.getByRole("switch", { name: "Notification sound" })
+    const soundChoice = screen.getByRole("combobox", { name: "Sound" })
+    expect(soundSwitch).not.toBeChecked()
+    expect(soundChoice).toHaveValue("notification-pop")
+    expect(within(soundChoice).getAllByRole("option")).toHaveLength(5)
+
+    await interaction.selectOptions(soundChoice, "confirmation-003")
+    expect(soundSwitch).not.toBeChecked()
+    await interaction.click(screen.getByRole("button", { name: "Preview sound" }))
+    expect(sources).toEqual(["/confirmation-003.mp3"])
+
+    await interaction.click(soundSwitch)
+    expect(soundSwitch).toBeChecked()
+    expect(window.localStorage.getItem("absolute-revision:notification-sound:A")).toBe("on")
+    expect(sources).toEqual(["/confirmation-003.mp3", "/confirmation-003.mp3"])
+    await interaction.click(soundSwitch)
+    expect(soundSwitch).not.toBeChecked()
+
+    unmount()
+    renderWithRouter(settings, { workspaceUser: user })
+    expect(await screen.findByRole("combobox", { name: "Sound" })).toHaveValue("confirmation-003")
+    expect(screen.getByRole("switch", { name: "Notification sound" })).not.toBeChecked()
+  } finally {
+    play.mockRestore()
+  }
+})
 it("keeps unsaved profile drafts when background profile changes", async () => {
   vi.mocked(users.getOrCreateUser).mockResolvedValue(profile)
   vi.mocked(teams.getTeams).mockResolvedValue([])

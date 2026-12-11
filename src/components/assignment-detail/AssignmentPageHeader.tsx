@@ -1,9 +1,10 @@
-import { ArrowLeft, Pencil, Trash2 } from "lucide-react"
+import { ArrowLeft, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { getStatusPresentation } from "@/lib/assignment-presentation"
 import type { Assignment } from "@/types"
 
@@ -18,35 +19,40 @@ export function AssignmentPageHeader({ assignment, canManage, onEdit, onDelete }
   const status = getStatusPresentation(assignment.status)
 
   return (
-    <div className="grid gap-5">
-      <Link to="/dashboard" className="flex w-fit items-center gap-2 text-sm font-medium">
-        <ArrowLeft className="h-4 w-4" />
-        Dashboard
-      </Link>
-      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="mb-2">
-            <Badge variant={status.tone}>{status.label}</Badge>
-          </div>
-          <h1 className="break-words text-3xl font-semibold tracking-normal">{assignment.title}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {assignment.teamName} · {assignment.assigneeName || assignment.assigneeEmail || "Unassigned"}
-          </p>
-        </div>
+    <div className="grid gap-4">
+      <div className="flex items-center justify-between gap-4">
+        <Link to="/dashboard" className="flex min-h-10 w-fit items-center gap-2 text-sm font-medium">
+          <ArrowLeft className="h-4 w-4" />
+          Dashboard
+        </Link>
         {canManage ? (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={onEdit}>
-              <Pencil className="h-4 w-4" />
-              Edit
-            </Button>
-            <ConfirmDialog title="Delete assignment?" description="This removes the assignment permanently." onConfirm={onDelete}>
-              <Button variant="destructive">
-                <Trash2 className="h-4 w-4" />
-                Delete
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" aria-label="Assignment actions">
+                <MoreHorizontal className="h-5 w-5" />
               </Button>
-            </ConfirmDialog>
-          </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={onEdit}>
+                <Pencil className="h-4 w-4" />
+                Edit
+              </DropdownMenuItem>
+              <ConfirmDialog title="Delete assignment?" description="This removes the assignment permanently." onConfirm={onDelete}>
+                <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={(event) => event.preventDefault()}>
+                  <Trash2 className="h-4 w-4" />
+                  Delete
+                </DropdownMenuItem>
+              </ConfirmDialog>
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : null}
+      </div>
+      <div className="min-w-0">
+        <Badge variant={status.tone} className="mb-2">{status.label}</Badge>
+        <h1 className="break-words text-3xl font-semibold tracking-normal">{assignment.title}</h1>
+        <p className="mt-2 break-words text-sm text-muted-foreground">
+          {assignment.teamName} · {assignment.assigneeName || assignment.assigneeEmail || "Unassigned"}
+        </p>
       </div>
     </div>
   )

@@ -12,11 +12,13 @@ export function NotificationPushSettings() {
   const [settings, setSettings] = useState<Awaited<ReturnType<typeof getNotificationPushSettings>>>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [unsupported, setUnsupported] = useState(false)
 
   useEffect(() => {
     if (!supportsNotificationPush()) {
       setUnsupported(true)
+      setLoading(false)
       return
     }
     let active = true
@@ -24,6 +26,8 @@ export function NotificationPushSettings() {
       if (active) setSettings(result)
     }).catch((cause) => {
       if (active) setError(cause instanceof Error ? cause.message : "Could not check browser notification settings.")
+    }).finally(() => {
+      if (active) setLoading(false)
     })
     return () => { active = false }
   }, [])
@@ -47,10 +51,18 @@ export function NotificationPushSettings() {
     }
   }
 
-  if (unsupported) return <p className="text-sm text-muted-foreground">To enable browser notifications, open this page in a browser that supports Web Push.</p>
-  if (!settings && !error) return null
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3" aria-busy={loading}>
+      <div className="grid gap-1">
+        <p className="text-sm font-medium">Browser push</p>
+        <p className="text-sm text-muted-foreground">
+          {unsupported ? "This browser does not support Web Push." : "Receive notifications on this device even when the app is closed."}
+        </p>
+      </div>
+      {loading && <p className="text-sm text-muted-foreground" role="status">Checking browser notifications…</p>}
+      {!loading && !unsupported && !settings && !error && (
+        <p className="text-sm text-muted-foreground">Browser push is currently unavailable.</p>
+      )}
       {settings ? (
         <Button className="justify-self-start" type="button" variant="outline" size="sm" onClick={() => void toggle()} disabled={saving}>
           {settings.subscription ? "Turn off browser notifications" : "Turn on browser notifications"}

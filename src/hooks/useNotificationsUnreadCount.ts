@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 
 import { createNotificationsClient, canUseNotifications, notificationsChangedEvent } from "@/api/notifications"
+import { getNotificationSoundChoice, isNotificationSoundEnabled, playNotificationSound } from "@/lib/notification-sound"
 
 export function useNotificationsUnreadCount(userId: string, enabled = canUseNotifications(userId)) {
   const [result, setResult] = useState<{ userId: string; count: number } | null>(null)
@@ -14,6 +15,7 @@ export function useNotificationsUnreadCount(userId: string, enabled = canUseNoti
     let active = true
     let loading = false
     let refreshPending = false
+    let previousCount: number | null = null
     const refresh = async () => {
       if (!active || document.visibilityState === "hidden") return
       if (loading) {
@@ -23,7 +25,14 @@ export function useNotificationsUnreadCount(userId: string, enabled = canUseNoti
       loading = true
       try {
         const count = await createNotificationsClient().getUnreadCount()
-        if (active) setResult({ userId, count })
+        if (active) {
+          if (previousCount !== null && count > previousCount && document.visibilityState === "visible"
+            && document.hasFocus() && isNotificationSoundEnabled(userId)) {
+            void playNotificationSound(getNotificationSoundChoice(userId)).catch(() => undefined)
+          }
+          previousCount = count
+          setResult({ userId, count })
+        }
       } catch {
         // Never keep another account's count visible after a failed refresh.
         if (active) setResult(null)

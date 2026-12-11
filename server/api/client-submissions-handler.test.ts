@@ -1,10 +1,11 @@
+import { PassThrough } from "node:stream"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { HttpError } from "./http.js"
 
 const publicRoutes = vi.hoisted(() => ({ intake: vi.fn(), verifyEmail: vi.fn() }))
 vi.mock("../routes/client-submissions/intake.js", () => ({ default: publicRoutes.intake }))
 vi.mock("../routes/client-submissions/verify-email.js", () => ({ default: publicRoutes.verifyEmail }))
-const mocks = vi.hoisted(() => ({ countNewClientSubmissions: vi.fn(), requireVerifiedUser: vi.fn(), listClientSubmissions: vi.fn(), convertClientSubmission: vi.fn(), getSubmissionDownloadFile: vi.fn(), getOwnerAccessToken: vi.fn(), getDropboxTemporaryLink: vi.fn() }))
+const mocks = vi.hoisted(() => ({ countNewClientSubmissions: vi.fn(), requireVerifiedUser: vi.fn(), listClientSubmissions: vi.fn(), convertClientSubmission: vi.fn(), getSubmissionDownloadFile: vi.fn(), getSubmissionFile: vi.fn(), getOwnerAccessToken: vi.fn(), getDropboxTemporaryLink: vi.fn(), getDropboxFileContent: vi.fn() }))
 vi.mock("./session.js", () => ({ requireVerifiedUser: mocks.requireVerifiedUser }))
 vi.mock("./client-submissions.js", () => mocks)
 vi.mock("./dropbox.js", () => mocks)
@@ -58,6 +59,29 @@ describe("authenticated inbox API", () => {
     const res = response()
     await handler({ method: "GET", headers: {}, query: { action: "download", submissionId: "id", fileIndex: "0" } } as never, res as never)
     expect(res.status).toHaveBeenCalledWith(403)
+    expect(mocks.getOwnerAccessToken).not.toHaveBeenCalled()
+  })
+
+  it("streams a preview using verified identity and private response headers", async () => {
+    mocks.getSubmissionFile.mockResolvedValue({ name: "draft.txt", sizeBytes: 7, providerFileId: "id:draft" })
+    mocks.getOwnerAccessToken.mockResolvedValue("token")
+    mocks.getDropboxFileContent.mockResolvedValue(new Response("A brief"))
+    const res = Object.assign(new PassThrough(), response())
+    const chunks: Buffer[] = []
+    res.on("data", (chunk: Buffer) => chunks.push(chunk))
+    await handler({ method: "GET", headers: { "x-absolute-revision-user-id": "forged" }, query: { action: "read", submissionId: "id", fileIndex: "0" } } as never, res as never)
+    expect(mocks.getSubmissionFile).toHaveBeenCalledWith("verified-admin", "id", "0")
+    expect(mocks.getDropboxFileContent).toHaveBeenCalledWith("token", "id:draft", expect.any(AbortSignal))
+    expect(Buffer.concat(chunks).toString()).toBe("A brief")
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store")
+    expect(res.setHeader).toHaveBeenCalledWith("X-Content-Type-Options", "nosniff")
+  })
+
+  it("denies preview before contacting Dropbox if the submission is inaccessible", async () => {
+    mocks.getSubmissionFile.mockRejectedValue(new HttpError(404, "File not found."))
+    const res = response()
+    await handler({ method: "GET", headers: {}, query: { action: "read", submissionId: "private-submission", fileIndex: "0" } } as never, res as never)
+    expect(res.status).toHaveBeenCalledWith(404)
     expect(mocks.getOwnerAccessToken).not.toHaveBeenCalled()
   })
 
