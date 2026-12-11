@@ -23,8 +23,24 @@ import { splitTrackingCode } from "@/lib/public-assignment-status"
 import type { Assignment, AssignmentActivity as Activity, AssignmentFileUpload, AssignmentInput, AssignmentProgressStage, AssignmentStatus, AuthUser } from "@/types"
 
 function actorName(user: AuthUser) { return user.displayName?.trim() || user.email.split("@")[0] || "User" }
+
+function activityFirstName(name: string) {
+  return name.trim().split(/[\s@]/, 1)[0] || "Someone"
+}
+
 function activityItems(assignment: Assignment, activities: Activity[], name: string): AssignmentActivityItem[] {
-  const values: AssignmentActivityItem[] = activities.some((item) => item.action === "created") ? activities : [{ id: "created", message: `${name} created the assignment`, createdAt: assignment.createdAt }, ...activities]
+  const values: AssignmentActivityItem[] = activities.map(({ id, actorName, message, createdAt }) => {
+    const actor = actorName.trim()
+    const prefix = `${actor} `
+    return {
+      id,
+      message: actor && message.startsWith(prefix) ? `${activityFirstName(actor)} ${message.slice(prefix.length)}` : message,
+      createdAt,
+    }
+  })
+  if (!activities.some((item) => item.action === "created")) {
+    values.unshift({ id: "created", message: `${activityFirstName(name)} created the assignment`, createdAt: assignment.createdAt })
+  }
   return values.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
 }
 

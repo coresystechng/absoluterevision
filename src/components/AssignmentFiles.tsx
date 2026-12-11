@@ -1,7 +1,7 @@
 import { format, parseISO } from "date-fns"
 import {
-  ExternalLink,
   BookOpen,
+  Download,
   File,
   FileArchive,
   FileBadge,
@@ -15,6 +15,7 @@ import {
   Upload,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
+import { Tooltip } from "radix-ui"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
@@ -23,6 +24,7 @@ import {
   getAssignmentFiles,
   getDropboxAuthUrl,
   getDropboxStatus,
+  readAssignmentFile,
   removeAssignmentFile,
   uploadAssignmentFile,
 } from "@/api/assignment-files"
@@ -51,6 +53,7 @@ import type { AssignmentFile, AssignmentFileCategory, AuthUser } from "@/types"
 import { getReaderFormat } from "../../shared/file-reader"
 
 const FileReader = lazy(() => import("@/components/FileReader"))
+const compactFileAction = "h-11 min-w-11 px-2 sm:h-9 sm:min-w-0 sm:px-3"
 
 type AssignmentFilesProps = {
   assignmentId: number
@@ -129,6 +132,11 @@ export function AssignmentFiles({
 }: AssignmentFilesProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [readingFile, setReadingFile] = useState<AssignmentFile | null>(null)
+  const readingFileId = readingFile?.id
+  const loadReadingFile = useCallback((signal: AbortSignal) => {
+    if (readingFileId === undefined) return Promise.reject(new Error("Select a file to read."))
+    return readAssignmentFile(user.id, readingFileId, signal)
+  }, [readingFileId, user.id])
   const [status, setStatus] = useState<DropboxStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [files, setFiles] = useState<AssignmentFile[]>([])
@@ -166,6 +174,7 @@ export function AssignmentFiles({
     }
 
     setIsLoading(true)
+    setStatus(null)
     setStatusError(null)
     try {
       const dropboxStatus = await getDropboxStatus(user.id)
@@ -176,7 +185,6 @@ export function AssignmentFiles({
         setFiles([])
       }
     } catch (error) {
-      setStatus(null)
       setFiles([])
       const message = error instanceof Error ? error.message : "Could not load assignment files."
       setStatusError(message)
@@ -192,6 +200,9 @@ export function AssignmentFiles({
 
   const groupedFiles = useMemo(() => groupFilesByCategory(files), [files])
   const hasFiles = files.length > 0
+  const checkingConnection = isConnecting || (isLoading && !status)
+  const connectionLabel = checkingConnection ? "Checking Dropbox connection" : status?.isConnected ? "Dropbox connected" : statusError ? "Could not check Dropbox connection" : "Dropbox disconnected"
+  const connectionColor = checkingConnection ? "text-warning-foreground" : status?.isConnected ? "text-success-foreground" : "text-danger-foreground"
 
   const connectDropbox = async () => {
     if (!isOwner) {
@@ -263,9 +274,9 @@ export function AssignmentFiles({
   }
 
   return (
-    <Card>
-      <CardHeader className="gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+    <Card className="min-w-0">
+      <CardHeader className="flex-row items-start justify-between gap-3 space-y-0 p-4 sm:p-6">
+        <div className="min-w-0">
           <CardTitle>Files</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
             {allowedCategories?.length === 1 && allowedCategories[0] === "final"
@@ -273,14 +284,24 @@ export function AssignmentFiles({
               : "Store assignment materials in your Dropbox."}
           </p>
         </div>
-        {status?.isConnected ? (
-          <Badge variant="secondary" className="w-fit">
-            <FolderSync className="h-3.5 w-3.5" />
-            Dropbox connected
-          </Badge>
-        ) : null}
+        <Tooltip.Provider>
+          <Tooltip.Root>
+            <Tooltip.Trigger asChild>
+              <span role="img" aria-label={connectionLabel} tabIndex={0} className={cn("inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", connectionColor)}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5">
+                  <path d="M6 1.8 0 5.6l6 3.8L12 5.6 6 1.8Zm12 0-6 3.8 6 3.8 6-3.8-6-3.8ZM6 9.4 0 13.2 6 17l6-3.8L6 9.4Zm12 0-6 3.8 6 3.8 6-3.8-6-3.8Zm-6 5.1-6 3.8 6 3.9 6-3.9-6-3.8Z" />
+                </svg>
+              </span>
+            </Tooltip.Trigger>
+            <Tooltip.Portal>
+              <Tooltip.Content sideOffset={4} className="z-50 rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md">
+                {connectionLabel}
+              </Tooltip.Content>
+            </Tooltip.Portal>
+          </Tooltip.Root>
+        </Tooltip.Provider>
       </CardHeader>
-      <CardContent className="grid gap-5">
+      <CardContent className="grid min-w-0 gap-5 p-4 pt-0 sm:p-6 sm:pt-0">
         {isLoading ? (
           <div className="grid gap-3">
             <Skeleton className="h-11" />
@@ -292,7 +313,7 @@ export function AssignmentFiles({
             and matching server Dropbox credentials to enable uploads.
           </div>
         ) : statusError ? (
-          <StatePanel context="inline" tone="error" title="Could not check Dropbox connection" description="Files are temporarily unavailable." primaryAction={{ label: "Try again", onClick: () => void loadFiles() }} live="polite" />
+          <StatePanel context="inline" tone="error" title={status?.isConnected ? "Could not load assignment files" : "Could not check Dropbox connection"} description="Files are temporarily unavailable." primaryAction={{ label: "Try again", onClick: () => void loadFiles() }} live="polite" />
         ) : !status?.isConfigured ? (
           <div className="grid gap-2 rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
             <p>Dropbox credentials are not configured on the server.</p>
@@ -333,8 +354,8 @@ export function AssignmentFiles({
         ) : (
           <>
             {canUpload ? (
-              <div className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-end">
-                <div className="grid flex-1 gap-2">
+              <div className="flex items-end gap-3 rounded-md border p-3">
+                <div className="grid min-w-0 flex-1 gap-2">
                   <span className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">
                     File Category
                   </span>
@@ -343,7 +364,7 @@ export function AssignmentFiles({
                       value={category}
                       onValueChange={(value) => setCategory(value as AssignmentFileCategory)}
                     >
-                      <SelectTrigger aria-label="Choose file category">
+                      <SelectTrigger aria-label="Choose file category" className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -371,20 +392,22 @@ export function AssignmentFiles({
                   type="button"
                   onClick={() => inputRef.current?.click()}
                   disabled={isUploading}
-                  className="sm:w-auto"
+                  aria-label="Upload"
+                  title="Upload"
+                  className="h-11 min-w-11 shrink-0 px-2 sm:h-10 sm:min-w-0 sm:px-4"
                 >
                   {isUploading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Upload className="h-4 w-4" />
                   )}
-                  Upload
+                  <span className="hidden sm:inline">Upload</span>
                 </Button>
               </div>
             ) : null}
 
             {uploadLabel ? (
-              <p className="text-sm text-muted-foreground">{uploadLabel}</p>
+              <p className="truncate text-sm text-muted-foreground" title={uploadLabel}>{uploadLabel}</p>
             ) : null}
 
             {!hasFiles ? (
@@ -392,31 +415,33 @@ export function AssignmentFiles({
                 No files have been uploaded for this assignment yet.
               </div>
             ) : (
-              <div className="grid gap-5">
+              <div className="grid min-w-0 gap-5">
                 {groupedFiles.map((group) =>
                   group.files.length > 0 ? (
-                    <div key={group.value} className="grid gap-3">
+                    <div key={group.value} className="grid min-w-0 gap-3">
                       <div className="flex items-center justify-between gap-3">
                         <h3 className="text-base font-medium">
                           {getAssignmentFileCategoryLabel(group.value)}
                         </h3>
                         <Badge variant="outline">{group.files.length}</Badge>
                       </div>
-                      <div className="grid gap-2">
+                      <div className="grid min-w-0 gap-2">
                         {group.files.map((file) => {
                           const fileVisual = getFileVisual(file)
                           const FileIcon = fileVisual.icon
                           return (
                             <div
                               key={file.id}
-                              className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between"
+                              role="group"
+                              aria-label={file.name}
+                              className="flex min-w-0 flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between"
                             >
                               <div className="flex min-w-0 items-start gap-3">
-                                <div className="mt-0.5 rounded-md border bg-muted p-2">
+                                <div className="mt-0.5 shrink-0 rounded-md border bg-muted p-2">
                                   <FileIcon className={cn("h-4 w-4", fileVisual.iconClassName)} />
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="break-words font-medium leading-6">{file.name}</p>
+                                  <p className="truncate font-medium leading-6" title={file.name}>{file.name}</p>
                                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                     <Badge
                                       variant={fileVisual.tone}
@@ -432,16 +457,24 @@ export function AssignmentFiles({
                                 </div>
                               </div>
                               {canDownload || canDelete ? (
-                                <div className="flex shrink-0 flex-wrap gap-2">
-                                  {canDownload && file.status === "ready" && getReaderFormat(file.name) ? <Button variant="outline" size="sm" onClick={() => setReadingFile(file)}><BookOpen className="h-4 w-4" />View</Button> : null}
+                                <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                                  {canDownload && file.status === "ready" && getReaderFormat(file.name) ? (
+                                    <Button variant="outline" size="sm" aria-label="View" title="View" className={compactFileAction} onClick={() => setReadingFile(file)}>
+                                      <BookOpen className="h-4 w-4" />
+                                      <span className="hidden sm:inline">View</span>
+                                    </Button>
+                                  ) : null}
                                   {canDownload ? (
                                     <Button
                                       variant="outline"
                                       size="sm"
+                                      aria-label="Download"
+                                      title="Download"
+                                      className={compactFileAction}
                                       onClick={() => void downloadFile(file)}
                                     >
-                                      <ExternalLink className="h-4 w-4" />
-                                      Download
+                                      <Download className="h-4 w-4" />
+                                      <span className="hidden sm:inline">Download</span>
                                     </Button>
                                   ) : null}
                                   {canDelete ? (
@@ -451,9 +484,9 @@ export function AssignmentFiles({
                                       confirmLabel="Remove"
                                       onConfirm={() => deleteFile(file)}
                                     >
-                                      <Button variant="outline" size="sm">
+                                      <Button variant="outline" size="sm" aria-label="Remove" title="Remove" className={compactFileAction}>
                                         <Trash2 className="h-4 w-4" />
-                                        Remove
+                                        <span className="hidden sm:inline">Remove</span>
                                       </Button>
                                     </ConfirmDialog>
                                   ) : null}
@@ -472,7 +505,7 @@ export function AssignmentFiles({
           </>
         )}
       </CardContent>
-      {readingFile ? <Suspense fallback={<p role="status" className="px-6 pb-4 text-sm text-muted-foreground">Opening reader...</p>}><FileReader key={readingFile.id} file={readingFile} userId={user.id} onClose={() => setReadingFile(null)} /></Suspense> : null}
+      {readingFile ? <Suspense fallback={<p role="status" className="px-6 pb-4 text-sm text-muted-foreground">Opening reader...</p>}><FileReader key={readingFile.id} file={readingFile} loadFile={loadReadingFile} onClose={() => setReadingFile(null)} /></Suspense> : null}
     </Card>
   )
 }

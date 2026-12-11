@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
-import { Loader2 } from "lucide-react"
+import { AlignLeft, Loader2, Presentation } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { openPresentationView, type PresentationView } from "@/lib/pptx-viewer"
 import type { ReadingSlide } from "@/lib/office-reader"
@@ -22,8 +22,14 @@ export default function PresentationReader({ data, zoom, scrollContainer, onErro
 
   return <div>
     <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-popover p-2" role="group" aria-label="Presentation view">
-      <Button variant={mode === "slides" ? "secondary" : "ghost"} size="sm" aria-pressed={mode === "slides"} onClick={() => { setNotice(null); setMode("slides") }}>Slides</Button>
-      <Button variant={mode === "text" ? "secondary" : "ghost"} size="sm" aria-pressed={mode === "text"} onClick={() => setMode("text")}>Text view</Button>
+      <Button variant={mode === "slides" ? "secondary" : "ghost"} size="sm" className="h-11 min-w-11 sm:h-9" aria-label="Slides" aria-pressed={mode === "slides"} title="Slides" onClick={() => { setNotice(null); setMode("slides") }}>
+        <Presentation className="h-4 w-4 sm:hidden" />
+        <span className="hidden sm:inline">Slides</span>
+      </Button>
+      <Button variant={mode === "text" ? "secondary" : "ghost"} size="sm" className="h-11 min-w-11 sm:h-9" aria-label="Text view" aria-pressed={mode === "text"} title="Text view" onClick={() => setMode("text")}>
+        <AlignLeft className="h-4 w-4 sm:hidden" />
+        <span className="hidden sm:inline">Text view</span>
+      </Button>
     </div>
     {notice ? <p role="status" className="border-b px-4 py-3 text-sm text-muted-foreground">{notice}</p> : null}
     {mode === "slides" ? <VisualSlides data={data} zoom={zoom} scrollContainer={scrollContainer} onFailure={showTextFallback} onContentError={showContentWarning} /> : <SlideText data={data} zoom={zoom} onError={onError} />}
@@ -59,7 +65,7 @@ function VisualSlides({ data, zoom, scrollContainer, onFailure, onContentError }
     latestZoom.current = zoom
     void viewer.current?.setZoom(zoom * 100).catch(onFailure)
   }, [zoom, onFailure])
-  return <div className="p-3">
+  return <div className="p-2 sm:p-3">
     {loading ? <ReaderLoading /> : null}
     <div ref={host} role="region" aria-label="Presentation slides" aria-busy={loading} className="w-full text-black" />
   </div>
@@ -76,8 +82,8 @@ function SlideText({ data, zoom, onError }: { data: ArrayBuffer; zoom: number; o
     })
     return () => { disposed = true }
   }, [data, onError])
-  return <div className="p-3" style={{ zoom }}>
-    {!slides ? <ReaderLoading /> : slides.map((slide, index) => <article key={index} aria-label={`Slide ${index + 1}`} className="mx-auto mb-4 max-w-3xl rounded-md border bg-background p-6 text-foreground shadow-sm">
+  return <div className="p-2 sm:p-3" style={{ zoom }}>
+    {!slides ? <ReaderLoading /> : slides.map((slide, index) => <article key={index} aria-label={`Slide ${index + 1}`} className="mx-auto mb-4 max-w-3xl rounded-md border bg-background p-4 text-foreground shadow-sm sm:p-6">
       <h2 className="mb-4 text-sm font-semibold text-muted-foreground">Slide {index + 1} of {slides.length}</h2>
       {slide.blocks.length ? slide.blocks.map((block, position) => block.kind === "text" ? <p key={position} className="mb-3 whitespace-pre-wrap break-words leading-relaxed">{block.text}</p> : <img key={position} src={block.url} alt={block.alt} loading="lazy" className="my-4 max-h-[600px] max-w-full object-contain" />) : <p className="text-sm text-muted-foreground">This slide has no readable text or supported images. Download the original to see its full content.</p>}
     </article>)}
