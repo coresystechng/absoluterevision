@@ -102,15 +102,11 @@ function LoginForm() {
           throw error
         }
       } else {
-        const result = await authClient.signIn.email({
+        await authClient.signIn.email({
           email,
           password,
           callbackURL: destination,
         })
-        if (result.error) {
-          toast.error(result.error.message || "Sign-in failed. Please try again.")
-          return
-        }
       }
 
       window.location.assign(destination)
