@@ -18,7 +18,13 @@ function formatNotificationDate(value: string) {
 }
 
 function notificationLink(item: NotificationItem) {
-  return item.type === "submission.ready" ? "/client-submissions" : null
+  if (item.type === "submission.ready") return "/client-submissions"
+  if (item.type !== "assignment.status-changed") return null
+
+  // Notifbox exposes the event key but has no dedicated assignment ID field.
+  const match = /^assignment\.status-changed:([1-9]\d*):[^:]+$/.exec(item.eventKey)
+  if (!match || !Number.isSafeInteger(Number(match[1]))) return null
+  return `/assignments/${match[1]}`
 }
 
 function notifyChanged() {

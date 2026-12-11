@@ -19,6 +19,14 @@ beforeAll(async () => {
   pg = await PGlite.create()
   await pg.exec(`
     CREATE ROLE browser_client NOLOGIN;
+    CREATE TABLE assignments (
+      id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, status TEXT NOT NULL,
+      progress_stage TEXT NOT NULL DEFAULT 'ai-draft'
+    );
+    CREATE TABLE team_memberships (
+      team_id INTEGER NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (team_id, user_id)
+    );
+    GRANT SELECT, INSERT, UPDATE ON assignments TO browser_client;
     CREATE TABLE client_submissions (
       id UUID PRIMARY KEY, owner_user_id TEXT NOT NULL, notification_eligible BOOLEAN NOT NULL DEFAULT TRUE,
       submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), converted_at TIMESTAMPTZ, cleanup_started_at TIMESTAMPTZ
@@ -28,16 +36,47 @@ beforeAll(async () => {
       status TEXT NOT NULL, PRIMARY KEY (submission_id, file_index)
     );
   `)
-  await initializeNotifboxSchema(query, "browser_client")
+  await initializeNotifboxSchema(query, "browser_client", "owner")
 }, 60_000)
 
 beforeEach(async () => {
-  await pg.exec("TRUNCATE notifbox_private.recipient_notifications, notifbox_private.notifications, client_submission_files, client_submissions RESTART IDENTITY CASCADE")
+  await pg.exec("TRUNCATE notifbox_private.recipient_notifications, notifbox_private.notifications, client_submission_files, client_submissions, assignments, team_memberships RESTART IDENTITY CASCADE")
 })
 
 afterAll(async () => { await pg?.close() })
 
 describe("private Notifbox PostgreSQL adapter", () => {
+  it("records only owner-visible status transitions from assignment writes", async () => {
+    await pg.exec(`
+      INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
+      SET ROLE browser_client;
+      INSERT INTO assignments (id, team_id, status) VALUES
+        (101, 1, 'not-started'), (102, 2, 'not-started'), (103, 1, 'done');
+      UPDATE assignments SET status = 'not-started' WHERE id = 101;
+      UPDATE assignments SET progress_stage = 'final-review' WHERE id = 101;
+      UPDATE assignments SET status = 'ongoing' WHERE id IN (101, 102);
+      UPDATE assignments SET status = 'completed' WHERE id IN (101, 103);
+      UPDATE assignments SET status = 'ongoing' WHERE id = 101;
+      RESET ROLE;
+    `)
+    const inbox = createInboxAdapter(query)
+    const scope = { workspaceId: "intake/owner", recipientId: "owner" }
+    const events = await inbox.listInbox(scope)
+    expect(events.map((item) => item.body)).toEqual(["Ongoing", "Completed", "Ongoing"])
+    expect(events.every((item) => item.type === "assignment.status-changed"
+      && /^assignment\.status-changed:101:[\da-f-]+$/.test(item.eventKey))).toBe(true)
+    expect(new Set(events.map((item) => item.eventKey)).size).toBe(3)
+    expect(await inbox.getUnreadCount({ ...scope, recipientId: "other" })).toBe(0)
+
+    await pg.exec("BEGIN; UPDATE assignments SET status = 'completed' WHERE id = 101; ROLLBACK")
+    expect(await inbox.listInbox(scope)).toEqual(events)
+
+    await pg.exec("DELETE FROM team_memberships WHERE team_id = 1 AND user_id = 'owner'")
+    expect(await inbox.listInbox(scope)).toEqual([])
+    expect(await inbox.getUnreadCount(scope)).toBe(0)
+    expect(await inbox.markRead({ ...scope, notificationId: events[0].id })).toBe(false)
+  })
+
   it("leaves the browser role without effective store or routine access", async () => {
     const rows = await query<{ schema: boolean; notifications: boolean; publish: boolean }>(`SELECT
       has_schema_privilege('browser_client', 'notifbox_private', 'USAGE') AS schema,

@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const dbMocks = vi.hoisted(() => ({
@@ -7,6 +9,7 @@ const dbMocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => dbMocks)
 
+import { notificationsChangedEvent } from "@/api/notifications"
 import {
   getAll,
   getById,
@@ -90,6 +93,8 @@ describe("assignment access control", () => {
   })
 
   it("maps an admin completed status update to final progress", async () => {
+    const listener = vi.fn()
+    window.addEventListener(notificationsChangedEvent, listener, { once: true })
     dbMocks.query
       .mockResolvedValueOnce([assignmentRow()])
       .mockResolvedValueOnce([{ id: 42 }])
@@ -104,6 +109,7 @@ describe("assignment access control", () => {
       /^\s*UPDATE assignments/.test(sql),
     )
     expect(updateCall?.[1]).toEqual([42, "completed", "final-review", 100])
+    expect(listener).toHaveBeenCalledOnce()
     expect(assignment).toMatchObject({
       status: "completed",
       progressStage: "final-review",
@@ -112,6 +118,8 @@ describe("assignment access control", () => {
   })
 
   it("uses the Design workflow when an admin updates progress", async () => {
+    const listener = vi.fn()
+    window.addEventListener(notificationsChangedEvent, listener, { once: true })
     dbMocks.query
       .mockResolvedValueOnce([assignmentRow({ category: "Design", progress_stage: "drafts" })])
       .mockResolvedValueOnce([{ id: 42 }])
@@ -126,6 +134,8 @@ describe("assignment access control", () => {
       /^\s*UPDATE assignments/.test(sql),
     )
     expect(updateCall?.[1]).toEqual([42, "ongoing", "feedback", 60])
+    expect(listener).not.toHaveBeenCalled()
+    window.removeEventListener(notificationsChangedEvent, listener)
     expect(assignment).toMatchObject({
       category: "Design",
       status: "ongoing",

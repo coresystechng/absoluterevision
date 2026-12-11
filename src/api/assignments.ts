@@ -1,5 +1,6 @@
 import { format, parseISO } from "date-fns"
 
+import { notificationsChangedEvent } from "@/api/notifications"
 import { initDb, query } from "@/lib/db"
 import { toDateInputValue, toIsoDateTime, toTimeInputValue } from "@/lib/date-values"
 import {
@@ -184,6 +185,12 @@ function normalizeInputProgressStage(
 
 function normalizeActorName(actorName?: string | null) {
   return actorName?.trim() || "Someone"
+}
+
+function refreshNotificationsOnStatusChange(previous: AssignmentStatus, next: AssignmentStatus) {
+  if (previous !== next && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(notificationsChangedEvent))
+  }
 }
 
 function priorityLabel(priority: AssignmentPriority) {
@@ -555,6 +562,7 @@ export async function update(userId: string, id: number, input: AssignmentInput,
       return null
     }
 
+    refreshNotificationsOnStatusChange(previous.status, data.status)
     const updated = await getById(userId, id)
     if (!updated) {
       return null
@@ -603,6 +611,7 @@ export async function updateStatus(
       return null
     }
 
+    refreshNotificationsOnStatusChange(previous.status, nextStatus)
     const updated = await getById(userId, id)
     if (!updated) {
       return null
@@ -647,6 +656,7 @@ export async function updateProgressStage(
       return null
     }
 
+    refreshNotificationsOnStatusChange(previous.status, status)
     const updated = await getById(userId, id)
     if (!updated) {
       return null

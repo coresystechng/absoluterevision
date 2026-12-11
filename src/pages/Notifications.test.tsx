@@ -66,6 +66,36 @@ describe("Notifications", () => {
     expect(screen.getByTestId("path")).toHaveTextContent("/client-submissions")
   })
 
+  it("opens the affected assignment after marking the status notification read", async () => {
+    const user = userEvent.setup()
+    mocks.getInboxPage.mockResolvedValue({ items: [{
+      ...item,
+      id: "n2",
+      eventKey: "assignment.status-changed:42:17",
+      type: "assignment.status-changed",
+      title: "Assignment status changed",
+      body: "The status changed to Completed.",
+    }], nextCursor: null })
+    renderPage()
+    const notification = await screen.findByRole("button", { name: "Assignment status changed" })
+    await user.click(notification)
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/assignments/42"))
+    expect(mocks.markRead).toHaveBeenCalledWith("n2")
+  })
+
+  it("leaves a status notification with an invalid assignment ID readable and dismissible", async () => {
+    mocks.getInboxPage.mockResolvedValue({ items: [{
+      ...item,
+      eventKey: "assignment.status-changed:invalid:17",
+      type: "assignment.status-changed",
+      title: "Assignment status changed",
+    }], nextCursor: null })
+    renderPage()
+    expect(await screen.findByRole("heading", { name: "Assignment status changed" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Mark Assignment status changed as read" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Dismiss Assignment status changed" })).toBeEnabled()
+  })
+
   it("recovers from a load error", async () => {
     mocks.getInboxPage.mockRejectedValueOnce(new Error("Temporary outage")).mockResolvedValueOnce({ items: [item], nextCursor: null })
     const user = userEvent.setup()
