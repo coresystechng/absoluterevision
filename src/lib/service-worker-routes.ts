@@ -9,6 +9,7 @@ const navigationDocuments: Readonly<Record<string, string>> = {
   "/track-assignment": "_pages/track-assignment.html",
   "/dashboard": "_pages/dashboard.html",
   "/client-submissions": "_pages/client-submissions.html",
+  "/notifications": "_pages/notifications.html",
   "/settings": "_pages/settings.html",
 }
 

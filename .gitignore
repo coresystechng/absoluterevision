@@ -64,6 +64,7 @@ typings/
 
 # Output of 'npm pack'
 *.tgz
+!vendor/clnsdzy-notifbox-0.1.0-rc.2.tgz
 
 # Yarn Integrity file
 .yarn-integrity

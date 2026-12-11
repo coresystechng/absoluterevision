@@ -1,6 +1,6 @@
-import type { AssignmentProgressStage, AssignmentType } from "../shared/assignment-workflows"
+import type { AssignmentProgressStage, AssignmentType } from "../shared/assignment-workflows.js"
 
-export type { AssignmentProgressStage, AssignmentType } from "../shared/assignment-workflows"
+export type { AssignmentProgressStage, AssignmentType } from "../shared/assignment-workflows.js"
 
 export type AssignmentPriority = "high" | "medium" | "low"
 

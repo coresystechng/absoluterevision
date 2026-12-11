@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+// @vitest-environment jsdom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const dbMocks = vi.hoisted(() => ({
   initDb: vi.fn(),
@@ -6,13 +8,34 @@ const dbMocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/db", () => dbMocks)
+vi.mock("@/lib/auth", () => ({
+  getNeonAuthClient: () => ({ getSession: async () => ({ data: { session: { token: "test-token" } } }) }),
+}))
+vi.mock("@/api/notification-push", () => ({ requestNotificationPushFlush: vi.fn() }))
 
+import { notificationsChangedEvent } from "@/api/notifications"
 import {
+  create,
   getAll,
   getById,
+  remove,
+  removeAll,
+  update,
   updateProgressStage,
   updateStatus,
 } from "@/api/assignments"
+
+const assignmentRequest = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+
+function expectWrite(body: object) {
+  expect(assignmentRequest).toHaveBeenCalledTimes(1)
+  const [url, init] = assignmentRequest.mock.calls[0]
+  expect(url).toBe("/api/notifications?view=assignment-update")
+  expect(init.method).toBe("POST")
+  expect(new Headers(init.headers).get("Authorization")).toBe("Bearer test-token")
+  expect(JSON.parse(String(init.body))).toMatchObject(body)
+  expect(dbMocks.query.mock.calls.some(([sql]) => /^\s*(?:UPDATE assignments|INSERT INTO assignments|DELETE FROM assignments)/.test(sql))).toBe(false)
+}
 
 function assignmentRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -44,7 +67,11 @@ beforeEach(() => {
   dbMocks.initDb.mockReset()
   dbMocks.initDb.mockResolvedValue(undefined)
   dbMocks.query.mockReset()
+  assignmentRequest.mockReset().mockImplementation(async () => Response.json({ id: 42 }))
+  vi.stubGlobal("fetch", assignmentRequest)
 })
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe("assignment access control", () => {
   it("loads assignments through team membership without an assignee filter", async () => {
@@ -76,7 +103,7 @@ describe("assignment access control", () => {
 
     await expect(updateStatus("member-user", 42, "completed")).resolves.toBeNull()
     expect(dbMocks.query).toHaveBeenCalledTimes(1)
-    expect(dbMocks.query.mock.calls.some(([sql]) => /^\s*UPDATE assignments/.test(sql))).toBe(false)
+    expect(assignmentRequest).not.toHaveBeenCalled()
   })
 
   it("blocks a non-admin progress update before issuing UPDATE", async () => {
@@ -86,13 +113,14 @@ describe("assignment access control", () => {
       updateProgressStage("member-user", 42, "grammar-check"),
     ).resolves.toBeNull()
     expect(dbMocks.query).toHaveBeenCalledTimes(1)
-    expect(dbMocks.query.mock.calls.some(([sql]) => /^\s*UPDATE assignments/.test(sql))).toBe(false)
+    expect(assignmentRequest).not.toHaveBeenCalled()
   })
 
   it("maps an admin completed status update to final progress", async () => {
+    const listener = vi.fn()
+    window.addEventListener(notificationsChangedEvent, listener, { once: true })
     dbMocks.query
       .mockResolvedValueOnce([assignmentRow()])
-      .mockResolvedValueOnce([{ id: 42 }])
       .mockResolvedValueOnce([
         assignmentRow({ status: "completed", progress_stage: "final-review", progress: 100 }),
       ])
@@ -100,10 +128,8 @@ describe("assignment access control", () => {
 
     const assignment = await updateStatus("admin-user", 42, "completed", "Admin")
 
-    const updateCall = dbMocks.query.mock.calls.find(([sql]) =>
-      /^\s*UPDATE assignments/.test(sql),
-    )
-    expect(updateCall?.[1]).toEqual([42, "completed", "final-review", 100])
+    expectWrite({ id: 42, mode: "status", values: { status: "completed", progressStage: "final-review", progress: 100 } })
+    expect(listener).toHaveBeenCalledOnce()
     expect(assignment).toMatchObject({
       status: "completed",
       progressStage: "final-review",
@@ -111,10 +137,31 @@ describe("assignment access control", () => {
     })
   })
 
+  it("refreshes the inbox after an assignment detail edit", async () => {
+    const listener = vi.fn()
+    window.addEventListener(notificationsChangedEvent, listener, { once: true })
+    dbMocks.query
+      .mockResolvedValueOnce([assignmentRow()])
+      .mockResolvedValueOnce([{ id: 1 }])
+      .mockResolvedValueOnce([{ id: 2 }])
+      .mockResolvedValueOnce([assignmentRow({ title: "Revised research summary" })])
+      .mockResolvedValueOnce([])
+
+    await expect(update("admin-user", 42, {
+      title: "Revised research summary",
+      category: "Assignment",
+      status: "ongoing",
+      progressStage: "humaned",
+    })).resolves.toMatchObject({ title: "Revised research summary" })
+    expectWrite({ id: 42, mode: "edit", values: { title: "Revised research summary", teamId: 7, assigneeUserId: "assigned-user" } })
+    expect(listener).toHaveBeenCalledOnce()
+  })
+
   it("uses the Design workflow when an admin updates progress", async () => {
+    const listener = vi.fn()
+    window.addEventListener(notificationsChangedEvent, listener, { once: true })
     dbMocks.query
       .mockResolvedValueOnce([assignmentRow({ category: "Design", progress_stage: "drafts" })])
-      .mockResolvedValueOnce([{ id: 42 }])
       .mockResolvedValueOnce([
         assignmentRow({ category: "Design", progress_stage: "feedback", progress: 60 }),
       ])
@@ -122,15 +169,47 @@ describe("assignment access control", () => {
 
     const assignment = await updateProgressStage("admin-user", 42, "feedback", "Admin")
 
-    const updateCall = dbMocks.query.mock.calls.find(([sql]) =>
-      /^\s*UPDATE assignments/.test(sql),
-    )
-    expect(updateCall?.[1]).toEqual([42, "ongoing", "feedback", 60])
+    expectWrite({ id: 42, mode: "progress", values: { status: "ongoing", progressStage: "feedback", progress: 60 } })
+    expect(listener).toHaveBeenCalledOnce()
     expect(assignment).toMatchObject({
       category: "Design",
       status: "ongoing",
       progressStage: "feedback",
       progress: 60,
     })
+  })
+
+  it("does not reload or log activity when the authenticated server declines a stale write", async () => {
+    dbMocks.query.mockResolvedValueOnce([assignmentRow()])
+    assignmentRequest.mockImplementationOnce(async () => Response.json({ id: null }))
+    await expect(updateStatus("admin-user", 42, "completed")).resolves.toBeNull()
+    expect(dbMocks.query).toHaveBeenCalledTimes(1)
+  })
+
+  it("creates the assignment through the authenticated route and records its activity", async () => {
+    dbMocks.query
+      .mockResolvedValueOnce([{ id: 1 }])
+      .mockResolvedValueOnce([{ id: 2 }])
+      .mockResolvedValueOnce([assignmentRow()])
+      .mockResolvedValueOnce([])
+
+    await expect(create("admin-user", {
+      title: " Research summary ", teamId: 7, assigneeUserId: "assigned-user",
+    }, "Admin")).resolves.toMatchObject({ id: 42 })
+    expectWrite({ mode: "create", values: { title: "Research summary", teamId: 7, assigneeUserId: "assigned-user" } })
+    expect(dbMocks.query.mock.lastCall?.[0]).toContain("INSERT INTO assignment_activities")
+  })
+
+  it("deletes a single assignment through the authenticated route", async () => {
+    dbMocks.query.mockResolvedValueOnce([assignmentRow()])
+    await remove("admin-user", 42)
+    expectWrite({ mode: "delete", id: 42 })
+  })
+
+  it.each([7, undefined])("deletes assignments through the authenticated route for team %s", async (teamId) => {
+    dbMocks.query.mockResolvedValueOnce([{ id: 1 }])
+    assignmentRequest.mockImplementationOnce(async () => Response.json({ id: null }))
+    await removeAll("admin-user", teamId)
+    expectWrite(teamId ? { mode: "delete-all", teamId } : { mode: "delete-all" })
   })
 })

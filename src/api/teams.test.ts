@@ -5,9 +5,8 @@ const dbMocks = vi.hoisted(() => ({
   query: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => dbMocks)
-
-import { deleteTeam } from "@/api/teams"
+import { workspaceTeams } from "../../server/api/workspace-teams"
+const { deleteTeam } = workspaceTeams(dbMocks.query)
 
 beforeEach(() => {
   dbMocks.initDb.mockReset()

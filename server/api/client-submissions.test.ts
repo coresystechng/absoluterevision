@@ -10,6 +10,8 @@ import { sendSubmissionEmailCode, verifySubmissionEmailCode } from "./submission
 const storage = vi.hoisted(() => ({ deleteDocumentUploadFolder: vi.fn(), getOwnerAccessToken: vi.fn(), getDocumentUploadFolderPath: vi.fn() }))
 vi.mock("./dropbox.js", () => storage)
 import { cleanupExpiredSubmissions } from "./submission-retention.js"
+import { createInboxAdapter, initNotifboxDb } from "./notifications.js"
+import { publishPendingSubmissionNotifications, reconcileAbandonedSubmissionNotifications } from "./submission-notifications.js"
 
 const database = vi.hoisted(() => {
   process.env.NEON_DATABASE_URL = "postgres://postgres:local@localhost/test"
@@ -32,11 +34,15 @@ import {
 import type { ApiRequest } from "./http.js"
 
 let pg: PGlite
+async function executePgQuery(sql: string, params: unknown[] = []) {
+  return (await pg.query(sql, params)).rows
+}
 beforeAll(async () => {
   pg = await PGlite.create()
-  database.query.mockImplementation(async (sql: string, params: unknown[] = []) => (await pg.query(sql, params)).rows)
+  database.query.mockImplementation(executePgQuery)
   await pg.exec("CREATE ROLE browser_client NOLOGIN")
   await initClientSubmissionsDb()
+  await initNotifboxDb()
 }, 60000)
 
 let intakeSequence = 0
@@ -47,7 +53,7 @@ beforeEach(async () => {
   storage.deleteDocumentUploadFolder.mockReset().mockResolvedValue(undefined)
   storage.getOwnerAccessToken.mockReset().mockResolvedValue("test-access-token")
   storage.getDocumentUploadFolderPath.mockReset().mockImplementation(({ uploadId }) => `/uploads/${uploadId}`)
-  await pg.exec("TRUNCATE submission_email_verifications, submission_verification_limits, client_submissions, assignments, teams, users RESTART IDENTITY CASCADE")
+  await pg.exec("TRUNCATE notifbox_private.recipient_notifications, notifbox_private.notifications, submission_email_verifications, submission_verification_limits, client_submissions, assignments, teams, users RESTART IDENTITY CASCADE")
   await pg.exec(`INSERT INTO users (id, email) VALUES ('owner','owner@example.com'), ('admin','admin@example.com'), ('member','member@example.com'), ('outsider','outsider@example.com');
     INSERT INTO teams (id, name, admin_user_id) VALUES (1, 'Editorial', 'owner'), (2, 'Other team', 'outsider');
     INSERT INTO team_memberships (team_id, user_id, role) VALUES (1,'owner','admin'), (1,'admin','admin'), (1,'member','member'), (2,'outsider','admin')`)
@@ -324,5 +330,123 @@ describe("client submissions on PostgreSQL", () => {
     expect(() => normalizeSubmissionIntake({ ...intakeBody, files: Array(4).fill(intakeBody.files[0]) })).toThrow("3")
     expect(() => normalizeSubmissionIntake({ ...intakeBody, files: [{ name: "script.exe", size: 100 }] })).toThrow("supported image")
     expect(() => normalizeSubmissionAssignment({ ...conversion("b0d8c443-e1bc-49f1-8e68-f0f19c02a862"), dueDate: "2026-02-30" })).toThrow("deadline")
+  })
+
+  it("publishes one owner-only generic item when concurrent final uploads make an intake ready", async () => {
+    const intake = await createVerifiedIntake()
+    await Promise.all(intakeBody.files.map((file, index) => recordSubmissionUpload(accessRequest(intake, index), {
+      providerFileId: `${intake.submissionId}-${index}`,
+      folderPath: "/private/client/path",
+      name: file.name,
+      sizeBytes: file.size,
+    })))
+    await recordSubmissionUpload(accessRequest(intake, 1), {
+      providerFileId: `${intake.submissionId}-1`, folderPath: "/private/client/path", name: "figure.png", sizeBytes: 200,
+    })
+
+    const page = await createInboxAdapter().getInboxPage({ workspaceId: "intake/owner", recipientId: "owner", limit: 10, cursor: null })
+    expect(page.items).toHaveLength(1)
+    expect(page.items[0]).toMatchObject({
+      eventKey: `submission.ready:${intake.submissionId}`,
+      type: "submission.ready",
+      title: "New client submission",
+      body: "",
+      readAt: null,
+    })
+    expect(JSON.stringify(page)).not.toMatch(/client@example|draft\.pdf|figure\.png|private\/client\/path/i)
+    expect(await createInboxAdapter().getUnreadCount({ workspaceId: "intake/owner", recipientId: "admin" })).toBe(0)
+  })
+
+  it("publishes finalized and abandoned usable partials, but never wholly failed intakes", async () => {
+    const finalized = await createVerifiedIntake()
+    await recordSubmissionUpload(accessRequest(finalized, 0), {
+      providerFileId: `${finalized.submissionId}-0`, folderPath: "/client", name: "draft.pdf", sizeBytes: 100,
+    })
+    await finalizeSubmissionIntake(finalized)
+
+    const failed = await createVerifiedIntake()
+    await finalizeSubmissionIntake(failed)
+
+    const abandoned = await createVerifiedIntake()
+    database.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("notifbox_private.publish_submission_ready")) throw new Error("simulated notification transaction outage")
+      return executePgQuery(sql, params)
+    })
+    try {
+      await recordSubmissionUpload(accessRequest(abandoned, 0), {
+        providerFileId: `${abandoned.submissionId}-0`, folderPath: "/client", name: "draft.pdf", sizeBytes: 100,
+      })
+    } finally { database.query.mockImplementation(executePgQuery) }
+    await pg.query("UPDATE client_submissions SET submitted_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [abandoned.submissionId])
+    await expect(reconcileAbandonedSubmissionNotifications()).resolves.toEqual({ published: 1, failed: 0 })
+
+    const page = await createInboxAdapter().getInboxPage({ workspaceId: "intake/owner", recipientId: "owner", limit: 10, cursor: null })
+    expect(page.items.map((item) => item.eventKey).sort()).toEqual([
+      `submission.ready:${abandoned.submissionId}`,
+      `submission.ready:${finalized.submissionId}`,
+    ].sort())
+    expect(page.items.some((item) => item.eventKey === `submission.ready:${failed.submissionId}`)).toBe(false)
+  })
+
+  it("retries a deferred atomic publication idempotently and does not replay historical rows", async () => {
+    const intake = await createVerifiedIntake()
+    database.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("notifbox_private.publish_submission_ready")) throw new Error("simulated notification transaction outage")
+      return executePgQuery(sql, params)
+    })
+    try {
+      for (const [index, file] of intakeBody.files.entries()) await recordSubmissionUpload(accessRequest(intake, index), {
+        providerFileId: `${intake.submissionId}-${index}`, folderPath: "/client", name: file.name, sizeBytes: file.size,
+      })
+      await finalizeSubmissionIntake(intake)
+    } finally { database.query.mockImplementation(executePgQuery) }
+
+    expect((await pg.query("SELECT ready_notification_delivered_at FROM client_submissions WHERE id = $1", [intake.submissionId])).rows[0])
+      .toEqual({ ready_notification_delivered_at: null })
+    await expect(publishPendingSubmissionNotifications({ submissionId: intake.submissionId })).resolves.toEqual({ published: 1, failed: 0 })
+    await pg.query("UPDATE client_submissions SET ready_notification_delivered_at = NULL WHERE id = $1", [intake.submissionId])
+    await expect(publishPendingSubmissionNotifications({ submissionId: intake.submissionId })).resolves.toEqual({ published: 1, failed: 0 })
+    expect((await createInboxAdapter().listInbox({ workspaceId: "intake/owner", recipientId: "owner" }))).toHaveLength(1)
+
+    await pg.query("UPDATE client_submissions SET notification_eligible = FALSE, ready_notification_delivered_at = NULL WHERE id = $1", [intake.submissionId])
+    await expect(publishPendingSubmissionNotifications({ submissionId: intake.submissionId })).resolves.toEqual({ published: 0, failed: 0 })
+  })
+
+  it("rechecks delayed intents and skips converted, cleanup, expired, and reopened-pending work", async () => {
+    database.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("notifbox_private.publish_submission_ready")) throw new Error("simulated notification transaction outage")
+      return executePgQuery(sql, params)
+    })
+    try {
+      const converted = await readyIntake()
+      await convertClientSubmission(actor, conversion(converted.submissionId))
+
+      const cleaning = await readyIntake()
+      await pg.query("UPDATE client_submissions SET cleanup_started_at = NOW() WHERE id = $1", [cleaning.submissionId])
+
+      const expired = await readyIntake()
+      await pg.query("UPDATE client_submissions SET submitted_at = NOW() - INTERVAL '15 days' WHERE id = $1", [expired.submissionId])
+
+      const reopened = await createVerifiedIntake()
+      await recordSubmissionUpload(accessRequest(reopened, 0), {
+        providerFileId: `${reopened.submissionId}-0`, folderPath: "/client", name: "draft.pdf", sizeBytes: 100,
+      })
+      await finalizeSubmissionIntake(reopened)
+      await retrySubmissionIntake(reopened)
+    } finally { database.query.mockImplementation(executePgQuery) }
+
+    await expect(publishPendingSubmissionNotifications()).resolves.toEqual({ published: 0, failed: 0 })
+    expect(await createInboxAdapter().listInbox({ workspaceId: "intake/owner", recipientId: "owner" })).toHaveLength(0)
+  })
+
+  it("keeps the submissions queue unchanged when the real inbox receipt is marked read", async () => {
+    await readyIntake()
+    const adapter = createInboxAdapter()
+    const page = await adapter.getInboxPage({ workspaceId: "intake/owner", recipientId: "owner", limit: 10, cursor: null })
+    expect(page.items).toHaveLength(1)
+    expect(await countNewClientSubmissions("owner")).toBe(1)
+    await expect(adapter.markRead({ workspaceId: "intake/owner", recipientId: "owner", notificationId: page.items[0].id })).resolves.toBe(true)
+    expect(await adapter.getUnreadCount({ workspaceId: "intake/owner", recipientId: "owner" })).toBe(0)
+    expect(await countNewClientSubmissions("owner")).toBe(1)
   })
 })

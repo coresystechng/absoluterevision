@@ -8,6 +8,7 @@ import { initFilesDb, query } from "./db.js"
 import { normalizeFileName } from "./files.js"
 import { HttpError, getHeader, type ApiRequest } from "./http.js"
 import type { DocumentUploadHeaders } from "./document-upload.js"
+import { publishPendingSubmissionNotifications } from "./submission-notifications.js"
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex")
@@ -38,7 +39,9 @@ export function initClientSubmissionsDb() {
       submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       converted_at TIMESTAMPTZ,
       assignment_id INTEGER REFERENCES assignments(id) ON DELETE SET NULL,
-      team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL
+      team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+      notification_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+      ready_notification_delivered_at TIMESTAMPTZ
     )`)
     await query(`CREATE TABLE IF NOT EXISTS client_submission_files (
       submission_id UUID NOT NULL REFERENCES client_submissions(id) ON DELETE CASCADE,
@@ -67,7 +70,12 @@ export function initClientSubmissionsDb() {
       );
       CREATE INDEX IF NOT EXISTS submission_verifications_expiry_idx ON submission_email_verifications(expires_at);
       ALTER TABLE client_submissions ADD COLUMN IF NOT EXISTS cleanup_started_at TIMESTAMPTZ;
+      ALTER TABLE client_submissions ADD COLUMN IF NOT EXISTS notification_eligible BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE client_submissions ADD COLUMN IF NOT EXISTS ready_notification_delivered_at TIMESTAMPTZ;
       CREATE INDEX IF NOT EXISTS client_submissions_expiry_idx ON client_submissions(submitted_at) WHERE converted_at IS NULL;
+      CREATE INDEX IF NOT EXISTS client_submissions_ready_notification_idx
+        ON client_submissions(submitted_at, id)
+        WHERE notification_eligible AND ready_notification_delivered_at IS NULL;
       REVOKE ALL ON client_submissions, client_submission_files, submission_email_verifications, submission_verification_limits FROM PUBLIC, ${quotedRole};
     END $migration$`)
     await query("CREATE INDEX IF NOT EXISTS client_submissions_inbox_idx ON client_submissions(owner_user_id, submitted_at DESC, id DESC)")
@@ -139,8 +147,8 @@ export async function createSubmissionIntake(body: Record<string, unknown>) {
     WHERE email = $5 AND proof_hash = $7 AND verified_at IS NOT NULL AND used_at IS NULL AND expires_at > NOW()
     RETURNING id
   ), submission AS (
-    INSERT INTO client_submissions (id, owner_user_id, token_hash, full_name, email)
-    SELECT $1, $2, $3, $4, $5 FROM verified RETURNING id
+    INSERT INTO client_submissions (id, owner_user_id, token_hash, full_name, email, notification_eligible)
+    SELECT $1, $2, $3, $4, $5, TRUE FROM verified RETURNING id
   ) INSERT INTO client_submission_files (submission_id, file_index, name, mime_type, size_bytes)
     SELECT submission.id, file.index, file.name, file."mimeType", file.size
     FROM submission CROSS JOIN jsonb_to_recordset($6::jsonb)
@@ -192,12 +200,15 @@ export async function saveSubmissionSession(req: ApiRequest, sessionId: string) 
 export async function recordSubmissionUpload(req: ApiRequest, input: { providerFileId: string; folderPath: string; name: string; sizeBytes: number }) {
   const access = readSubmissionUploadAccess(req)
   const rows = await query<{ file_index: number }>(`WITH source AS (
-    SELECT id FROM client_submissions WHERE id = $1 AND token_hash = $2 AND converted_at IS NULL FOR UPDATE
+    SELECT id FROM client_submissions
+    WHERE id = $1 AND token_hash = $2 AND converted_at IS NULL AND cleanup_started_at IS NULL FOR UPDATE
   ) UPDATE client_submission_files f SET status = 'ready', provider_file_id = $4,
     provider_folder_id = $5, uploaded_name = $6
-    FROM source WHERE f.submission_id = source.id AND f.file_index = $3 AND f.size_bytes = $7 RETURNING f.file_index`,
+    FROM source WHERE f.submission_id = source.id AND f.file_index = $3 AND f.size_bytes = $7
+    RETURNING f.file_index`,
   [access.submissionId, hashToken(access.token), access.fileIndex, input.providerFileId, input.folderPath, input.name, input.sizeBytes])
   if (!rows.length) throw new HttpError(409, "The submission could not be updated. Please contact support.")
+  await publishSubmissionNotificationFastPath(access.submissionId)
 }
 
 export async function finalizeSubmissionIntake(body: Record<string, unknown>) {
@@ -207,12 +218,14 @@ export async function finalizeSubmissionIntake(body: Record<string, unknown>) {
   await initClientSubmissionsDb()
   const rows = await query<{ id: string }>(`WITH source AS (
     SELECT id FROM client_submissions WHERE id = $1 AND token_hash = $2
-    AND converted_at IS NULL AND submitted_at > NOW() - INTERVAL '24 hours' FOR UPDATE
+    AND converted_at IS NULL AND cleanup_started_at IS NULL
+    AND submitted_at > NOW() - INTERVAL '24 hours' FOR UPDATE
   ), failed AS (
     UPDATE client_submission_files f SET status = 'failed' FROM source
     WHERE f.submission_id = source.id AND f.status = 'pending'
   ) SELECT id FROM source`, [id, hashToken(token)])
   if (!rows.length) throw new HttpError(403, "This submission is no longer available.")
+  await publishSubmissionNotificationFastPath(id)
 }
 
 export async function retrySubmissionIntake(body: Record<string, unknown>) {
@@ -222,12 +235,24 @@ export async function retrySubmissionIntake(body: Record<string, unknown>) {
   await initClientSubmissionsDb()
   const rows = await query<{ id: string }>(`WITH source AS (
     SELECT id FROM client_submissions WHERE id = $1 AND token_hash = $2
-    AND converted_at IS NULL AND submitted_at > NOW() - INTERVAL '24 hours' FOR UPDATE
+    AND converted_at IS NULL AND cleanup_started_at IS NULL
+    AND submitted_at > NOW() - INTERVAL '24 hours' FOR UPDATE
   ), pending AS (
     UPDATE client_submission_files f SET status = 'pending' FROM source
     WHERE f.submission_id = source.id AND f.status = 'failed'
   ) SELECT id FROM source`, [id, hashToken(token)])
   if (!rows.length) throw new HttpError(403, "This submission has expired or has already been assigned. Please contact support.")
+}
+
+async function publishSubmissionNotificationFastPath(submissionId: string) {
+  try {
+    await publishPendingSubmissionNotifications({ submissionId, limit: 1 })
+    const { drainNotificationPush } = await import("./notification-push.js")
+    await drainNotificationPush({ submissionId }, 2)
+  } catch {
+    // The source-row marker is durable. Notification maintenance will retry it.
+    console.warn("submission_ready_notification_deferred", { submissionId })
+  }
 }
 
 const visibleSubmission = `s.owner_user_id = $2 AND s.cleanup_started_at IS NULL AND (s.converted_at IS NOT NULL OR s.submitted_at > NOW() - INTERVAL '14 days') AND (s.converted_at IS NULL OR $1 = $2 OR EXISTS (

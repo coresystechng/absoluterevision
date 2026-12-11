@@ -43,6 +43,10 @@
       "destination": "/api/client-submissions?subroute=verify-email"
     },
     {
+      "source": "/api/notifications",
+      "destination": "/api/client-submissions?subroute=notifications"
+    },
+    {
       "source": "/pricing",
       "destination": "/pricing.html"
     },
@@ -71,6 +75,10 @@
       "destination": "/_pages/client-submissions.html"
     },
     {
+      "source": "/notifications",
+      "destination": "/_pages/notifications.html"
+    },
+    {
       "source": "/settings",
       "destination": "/_pages/settings.html"
     },
@@ -81,7 +89,7 @@
   ],
   "headers": [
     {
-      "source": "/:page(login|sign-in|sign-up|document-upload|track-assignment|dashboard|client-submissions|settings)",
+      "source": "/:page(login|sign-in|sign-up|document-upload|track-assignment|dashboard|client-submissions|notifications|settings)",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -90,7 +98,7 @@
       ]
     },
     {
-      "source": "/:page(login|sign-in|sign-up|document-upload|track-assignment|dashboard|client-submissions|settings)/",
+      "source": "/:page(login|sign-in|sign-up|document-upload|track-assignment|dashboard|client-submissions|notifications|settings)/",
       "headers": [
         {
           "key": "X-Robots-Tag",
