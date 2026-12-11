@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { installNotifboxWorker } from "@clnsdzy/notifbox/service-worker"
 import { clientsClaim } from "workbox-core"
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from "workbox-precaching"
 import { registerRoute } from "workbox-routing"
@@ -14,6 +15,7 @@ precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 void self.skipWaiting()
 clientsClaim()
+installNotifboxWorker(self, { fallbackPath: "/notifications", icon: "/icons/pwa-192x192.png" })
 
 registerRoute(
   ({ request, url, sameOrigin }) => request.mode === "navigate" && sameOrigin && Boolean(getNavigationDocument(url.pathname)),

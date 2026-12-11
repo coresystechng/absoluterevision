@@ -67,3 +67,44 @@ declare module "@clnsdzy/notifbox/server" {
     resolveScope(request: Request): Promise<InboxScope | null> | InboxScope | null
   }): (request: Request) => Promise<Response>
 }
+declare module "@clnsdzy/notifbox/service-worker" {
+  export function installNotifboxWorker(
+    scope: ServiceWorkerGlobalScope,
+    options?: { fallbackPath?: string; icon?: string; badge?: string },
+  ): void
+}
+
+declare module "@clnsdzy/notifbox/push-server" {
+  import type { InboxScope, NotificationScope } from "@clnsdzy/notifbox/server"
+
+  type Subscription = { endpoint: string; keys: { p256dh: string; auth: string } }
+  type Payload = { notifbox: 1; id: string; title: string; body: string; path: string }
+  type Lease = { id: string; leaseToken: string }
+  type Job = Lease & NotificationScope & { attempt: number; subscription: Subscription; payload: Payload }
+  type Outcome = "sent" | "expired" | "retry" | "failed" | "skipped"
+  type Sender = (subscription: Subscription, payload: Payload) => Promise<{ status: number; headers: Headers }>
+  export function createPushHandler(options: {
+    adapter: {
+      getPushEnabled(scope: InboxScope): Promise<boolean>
+      registerPush(input: InboxScope & { subscription: Subscription }): Promise<boolean>
+      setPushEnabled(input: InboxScope & { enabled: boolean }): Promise<boolean>
+      removePushDevice(input: InboxScope & { endpoint: string }): Promise<boolean>
+    }
+    resolveScope(): InboxScope
+  }): (request: Request) => Promise<Response>
+  export function createPushDispatcher(options: {
+    adapter: {
+      claimPush(): Promise<Job | null>
+      isPushClaimActive(lease: Lease): Promise<boolean>
+      finishPush(input: Lease & { outcome: Outcome; delaySeconds: number }): Promise<boolean>
+    }
+    send: Sender
+    canDeliver(scope: NotificationScope): Promise<boolean>
+  }): { dispatch(options: { limit: number }): Promise<Record<Outcome | "claimed" | "stale", number>> }
+  export function createWebPushSender(options: {
+    subject: string
+    publicKey: string
+    privateKey: string
+    fetch?: typeof globalThis.fetch
+  }): Sender
+}

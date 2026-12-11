@@ -97,6 +97,14 @@ The new tables and inbox index are created automatically on first intake/inbox r
 
 After deploying assignment notifications, sign in as the configured owner and open **Notifications** before testing assignment edits. The inbox installs the database trigger for assignments in the owner’s teams. Saving changes to several fields together produces one notification listing those changes. A completed document upload creates a separate notification with the filename. Select **View assignment** on either card to open the assignment.
 
+### Optional browser notifications
+
+Configure `WEB_PUSH_ORIGIN` with the exact HTTPS origin used by the owner, and `WEB_PUSH_VAPID_SUBJECT` with a monitored `mailto:` contact. Generate a VAPID key pair with the installed `web-push generate-vapid-keys` CLI. Store `WEB_PUSH_VAPID_PRIVATE_KEY` as a server secret and `WEB_PUSH_VAPID_PUBLIC_KEY` as server configuration. Keep the pair stable across redeploys. Use a separate pair for each environment. For a Vercel branch preview, select the branch in environment settings and use its stable branch URL.
+
+On that origin, sign in as the owner, open **Notifications**, choose **Turn on browser notifications**, and allow the browser prompt. Enrollment applies to that browser and device. Use a second signed-in window to change a test assignment while the subscribed app is in the background. The device should receive an Absolute Revision alert with generic text. Select **Turn off browser notifications** to remove that device.
+
+The app attempts delivery when events occur. Pending deliveries can be retried by subsequent dispatches. The existing scheduled job runs against production, so preview deployments cannot rely on it for retries while idle.
+
 Uploads made before this feature was enabled remain in Dropbox and are not automatically imported. The empty inbox explains this. If reverting the feature, keep the two tables and their records to preserve client metadata; they can remain unused until the feature is restored.
 
 Verification: `npm test` includes real SQL tests on an isolated in-memory PostgreSQL engine (PGlite), authenticated API tests, public upload/retry tests, and inbox UI tests. These do not connect to your live database or Dropbox.

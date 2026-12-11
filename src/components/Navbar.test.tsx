@@ -25,7 +25,9 @@ describe("Navbar", () => {
 
     const bell = screen.getByRole("link", { name: "Open notifications, 12 unread" })
     expect(bell).toHaveAttribute("href", "/notifications")
-    expect(bell.querySelector(".bg-destructive")).toBeVisible()
+    const dot = bell.querySelector(".bg-destructive")
+    expect(dot).toBeVisible()
+    expect(dot).toHaveAttribute("aria-hidden", "true")
     expect(bell.textContent).toBe("")
 
     unreadCount.mockReturnValue(0)

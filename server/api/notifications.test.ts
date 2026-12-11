@@ -1,7 +1,7 @@
 import { Readable } from "node:stream"
 import { PGlite } from "@electric-sql/pglite"
 import { createNotifboxServer } from "@clnsdzy/notifbox/server"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   createInboxAdapter,
@@ -10,6 +10,7 @@ import {
   toNotificationsFetchRequest,
 } from "./notifications.js"
 import type { ApiRequest } from "./http.js"
+import { createPushDrain } from "./notification-push.js"
 
 let pg: PGlite
 const query = async <T>(sql: string, params: readonly unknown[] = []) =>
@@ -43,12 +44,55 @@ beforeAll(async () => {
 }, 60_000)
 
 beforeEach(async () => {
-  await pg.exec("TRUNCATE notifbox_private.recipient_notifications, notifbox_private.notifications, client_submission_files, client_submissions, assignments, team_memberships RESTART IDENTITY CASCADE")
+  await pg.exec("TRUNCATE notifbox_private.push_devices, notifbox_private.recipient_notifications, notifbox_private.notifications, client_submission_files, client_submissions, assignments, team_memberships RESTART IDENTITY CASCADE")
 })
 
 afterAll(async () => { await pg?.close() })
 
 describe("private Notifbox PostgreSQL adapter", () => {
+  it("dispatches private assignment pushes with origin isolation, leases and retries", async () => {
+    const origin = "https://app.example.test"
+    const endpoint = "https://fcm.googleapis.com/fcm/send/test-device"
+    const publicKey = "configured-public-key"
+    const p256dh = Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString("base64url")
+    const auth = Buffer.alloc(16).toString("base64url")
+    await query(`INSERT INTO notifbox_private.push_devices
+      (workspace_id, recipient_id, origin, vapid_public_key, endpoint, p256dh, auth)
+      VALUES ('intake/owner', 'owner', $1, $2, $3, $4, $5)`, [origin, publicKey, endpoint, p256dh, auth])
+    await pg.exec(`
+      INSERT INTO team_memberships VALUES (1, 'owner'), (1, 'actor'), (2, 'outsider');
+      INSERT INTO assignments (id, team_id, status, notes) VALUES (101, 1, 'ongoing', 'Private notes');
+      UPDATE assignments SET status = 'completed' WHERE id = 101;
+    `)
+    const send = vi.fn()
+      .mockResolvedValueOnce({ status: 429, headers: new Headers({ "retry-after": "0" }) })
+      .mockResolvedValueOnce({ status: 201, headers: new Headers() })
+    const config = { origin, publicKey, send }
+    const dispatch = (dispatchConfig = config, actorId = "actor") =>
+      createPushDrain(dispatchConfig, "owner", { assignmentId: 101, actorId }, query).dispatch({ limit: 1 })
+    await expect(dispatch({ ...config, origin: "https://preview.example.test" })).resolves.toMatchObject({ claimed: 0 })
+    await expect(dispatch(config, "outsider")).resolves.toMatchObject({ claimed: 0 })
+    expect(send).not.toHaveBeenCalled()
+    await expect(dispatch()).resolves.toMatchObject({ retry: 1 })
+    await expect(dispatch()).resolves.toMatchObject({ sent: 1 })
+    await expect(dispatch()).resolves.toMatchObject({ claimed: 0 })
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenCalledWith({ endpoint, keys: { p256dh, auth } }, {
+      notifbox: 1, id: expect.any(String), title: "Absolute Revision",
+      body: "You have a new notification.", path: "/assignments/101",
+    })
+
+    await pg.exec(`
+      INSERT INTO client_submissions (id, owner_user_id) VALUES ('00000000-0000-4000-8000-000000000001', 'owner');
+      INSERT INTO client_submission_files VALUES ('00000000-0000-4000-8000-000000000001', 1, 'ready');
+      SELECT notifbox_private.publish_submission_ready('00000000-0000-4000-8000-000000000001', 'owner');
+      SELECT notifbox_private.publish_notification('intake/owner', 'generic-event', 'app.test', 'Generic alert', '', ARRAY['owner']);
+    `)
+    send.mockResolvedValue({ status: 201, headers: new Headers() })
+    await expect(createPushDrain(config, "owner", {}, query).dispatch({ limit: 2 })).resolves.toMatchObject({ sent: 2 })
+    expect(send.mock.calls.slice(2).map(([, payload]) => payload.path)).toEqual(["/client-submissions", "/notifications"])
+  })
+
   it("records only owner-visible status transitions from assignment writes", async () => {
     await pg.exec(`
       INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');

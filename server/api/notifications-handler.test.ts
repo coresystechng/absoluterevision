@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite"
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { HttpError } from "./http.js"
 
@@ -54,6 +54,7 @@ beforeEach(() => {
 })
 
 afterAll(async () => { await pg?.close() })
+afterEach(() => vi.unstubAllEnvs())
 
 describe("deployed /api/notifications alias", () => {
   it("denies missing owner configuration before authentication or database access", async () => {
@@ -79,6 +80,49 @@ describe("deployed /api/notifications alias", () => {
     await handler(notificationRequest() as never, res as never)
     expect(res.status).toHaveBeenCalledWith(403)
     expect(database.query).not.toHaveBeenCalled()
+  })
+
+  it("allows push enrollment only for the verified owner on the configured preview origin", async () => {
+    const publicKey = Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString("base64url")
+    const authKey = Buffer.alloc(16).toString("base64url")
+    vi.stubEnv("VERCEL_ENV", "preview")
+    vi.stubEnv("VERCEL_BRANCH_URL", "example.test")
+    vi.stubEnv("WEB_PUSH_ORIGIN", "https://example.test")
+    vi.stubEnv("WEB_PUSH_VAPID_PUBLIC_KEY", publicKey)
+    vi.stubEnv("WEB_PUSH_VAPID_PRIVATE_KEY", Buffer.alloc(32, 1).toString("base64url"))
+    vi.stubEnv("WEB_PUSH_VAPID_SUBJECT", "mailto:hello@example.test")
+    const request = notificationRequest()
+    const headers = { ...request.headers, "x-forwarded-proto": "https", origin: "https://example.test" }
+    const configRequest = { ...request, headers, query: { ...request.query, view: "push-config" } }
+    const config = response()
+    await handler(configRequest as never, config as never)
+    expect(config.json).toHaveBeenCalledWith({ enabled: true, publicKey })
+    const subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/one", keys: { p256dh: publicKey, auth: authKey } }
+    const pushRequest = {
+      ...request, headers, method: "POST", query: { ...request.query, view: "push-subscription" },
+      body: { action: "subscribe", subscription },
+    }
+    auth.requireVerifiedUser.mockResolvedValueOnce({ id: "teammate" })
+    const denied = response()
+    await handler(pushRequest as never, denied as never)
+    expect(denied.status).toHaveBeenCalledWith(403)
+    const enrolled = response()
+    await handler(pushRequest as never, enrolled as never)
+    expect(enrolled.json).toHaveBeenCalledWith(true)
+    const invalidEndpoint = response()
+    await handler({ ...pushRequest, body: { action: "subscribe", subscription: {
+      ...subscription, endpoint: "https://fcm.googleapis.com.attacker.example/send/one",
+    } } } as never, invalidEndpoint as never)
+    expect(invalidEndpoint.status).toHaveBeenCalledWith(400)
+
+    vi.stubEnv("VERCEL_BRANCH_URL", "other.example.test")
+    const otherPreview = response()
+    await handler(configRequest as never, otherPreview as never)
+    expect(otherPreview.json).toHaveBeenCalledWith({ enabled: false })
+    const removed = response()
+    await handler({ ...pushRequest, body: { action: "unsubscribe", endpoint: subscription.endpoint } } as never, removed as never)
+    expect(removed.json).toHaveBeenCalledWith(true)
+    expect((await pg.query("SELECT id FROM notifbox_private.push_devices")).rows).toEqual([])
   })
 
   it("serves the owner inbox through the existing function with private no-store headers", async () => {

@@ -2,8 +2,9 @@ import { createInboxHandler, createNotifboxServer, type InboxAdapter, type Inbox
 
 import { assignmentFileNotificationSchema } from "./assignment-file-notifications.js"
 import { assignmentStatusNotificationSchema, visibleAssignmentNotification } from "./assignment-status-notifications.js"
+import { notificationPushSchema } from "./notification-push-schema.js"
 import { query as defaultQuery } from "./db.js"
-import { HttpError, getRequestOrigin, readRawBody, type ApiRequest, type ApiResponse } from "./http.js"
+import { HttpError, getQueryParam, getRequestOrigin, readRawBody, type ApiRequest, type ApiResponse } from "./http.js"
 import { requireVerifiedUser } from "./session.js"
 
 type Query = <T>(sql: string, params?: readonly unknown[]) => Promise<T[]>
@@ -22,7 +23,7 @@ type NotificationRow = {
 type PageRow = NotificationRow & { sequenceId: string | number }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const visibleNotification = `(n.source_submission_id IS NULL OR EXISTS (
+export const visibleNotification = `(n.source_submission_id IS NULL OR EXISTS (
   SELECT 1 FROM public.client_submissions s
   WHERE s.id = n.source_submission_id
     AND n.workspace_id = 'intake/' || s.owner_user_id
@@ -189,6 +190,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     $ready_ddl$;
     ${assignmentStatusNotificationSchema}
     ${assignmentFileNotificationSchema}
+    ${notificationPushSchema}
     REVOKE ALL ON SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL TABLES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
@@ -196,6 +198,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     REVOKE ALL ON FUNCTION notifbox_private.publish_submission_ready(UUID, TEXT) FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.record_assignment_status_change() FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.record_assignment_file_upload(INTEGER, INTEGER) FROM PUBLIC, ${role};
+    REVOKE ALL ON FUNCTION notifbox_private.enqueue_browser_push() FROM PUBLIC, ${role};
   END $migration$`)
   const access = await query<{ unsafe: boolean }>(`SELECT
     has_schema_privilege($1, 'notifbox_private', 'USAGE') OR
@@ -205,7 +208,10 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     has_function_privilege($1, 'notifbox_private.publish_submission_ready(uuid,text)', 'EXECUTE') OR
     has_table_privilege($1, 'notifbox_private.assignment_status_inbox', 'SELECT, INSERT, UPDATE, DELETE') OR
     has_function_privilege($1, 'notifbox_private.record_assignment_status_change()', 'EXECUTE') OR
-    has_function_privilege($1, 'notifbox_private.record_assignment_file_upload(integer,integer)', 'EXECUTE') AS unsafe`, [browserRole])
+    has_function_privilege($1, 'notifbox_private.record_assignment_file_upload(integer,integer)', 'EXECUTE') OR
+    has_function_privilege($1, 'notifbox_private.enqueue_browser_push()', 'EXECUTE') OR
+    has_table_privilege($1, 'notifbox_private.push_devices', 'SELECT, INSERT, UPDATE, DELETE') OR
+    has_table_privilege($1, 'notifbox_private.push_deliveries', 'SELECT, INSERT, UPDATE, DELETE') AS unsafe`, [browserRole])
   if (!access[0] || access[0].unsafe) throw new HttpError(503, "Remove browser access to the private notification store.")
   if (ownerUserId) {
     await query(`INSERT INTO notifbox_private.assignment_status_inbox (owner_user_id) VALUES ($1)
@@ -357,7 +363,18 @@ export async function toNotificationsFetchRequest(req: ApiRequest) {
 export async function handleNotificationsRequest(req: ApiRequest, res: ApiResponse) {
   const ownerUserId = configuredOwnerUserId()
   const user = await requireVerifiedUser(req)
+  const view = getQueryParam(req, "view")
+  if (view === "push-flush") {
+    const { handlePushFlush } = await import("./notification-push.js")
+    await handlePushFlush(req, res, user.id, ownerUserId)
+    return
+  }
   if (user.id !== ownerUserId) throw new HttpError(403, "This notification inbox is not available for your account.")
+  if (view === "push-config" || view === "push-subscription") {
+    const { handlePushPreference } = await import("./notification-push.js")
+    await handlePushPreference(req, res, ownerUserId, view)
+    return
+  }
   await initNotifboxDb()
 
   const request = await toNotificationsFetchRequest(req)

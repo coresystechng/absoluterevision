@@ -27,6 +27,7 @@ vi.mock("@/api/notifications", () => ({
   notificationsChangedEvent: "absolute-revision:notifications-changed",
 }))
 vi.mock("@/components/Navbar", () => ({ Navbar: () => <div data-testid="navbar" /> }))
+vi.mock("@/components/NotificationPushSettings", () => ({ NotificationPushSettings: () => null }))
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError, info: mocks.toastInfo } }))
 
 const owner = { id: "owner", email: "owner@example.com", displayName: "Owner" }
@@ -64,6 +65,21 @@ describe("Notifications", () => {
     await user.click(screen.getByRole("button", { name: "New client submission" }))
     await waitFor(() => expect(mocks.markRead).toHaveBeenCalledWith("n1"))
     expect(screen.getByTestId("path")).toHaveTextContent("/client-submissions")
+  })
+
+  it("shows a decorative red dot with a screen reader label until the notification is read", async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const unreadLabel = await screen.findByText("Unread", { exact: true })
+    const dot = unreadLabel.parentElement?.querySelector(".bg-destructive")
+    expect(unreadLabel).toHaveClass("sr-only")
+    expect(dot).toHaveAttribute("aria-hidden", "true")
+    expect(screen.queryByText("New", { exact: true })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Mark New client submission as read" }))
+    expect(await screen.findByText("Read", { exact: true })).toBeVisible()
+    expect(dot).not.toBeInTheDocument()
+    expect(unreadLabel).not.toBeInTheDocument()
   })
 
   it.each([

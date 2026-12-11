@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "node:crypto"
 import { cleanupExpiredSubmissions } from "../../server/api/submission-retention.js"
 import { maintainSubmissionNotifications } from "../../server/api/submission-notifications.js"
-import { getHeader, handleApiError, HttpError, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "../../server/api/http.js"
+import { drainNotificationPush } from "../../server/api/notification-push.js"
+import { getHeader, getQueryParam, handleApiError, HttpError, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "../../server/api/http.js"
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader("Cache-Control", "no-store")
@@ -12,6 +13,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const supplied = Buffer.from(getHeader(req.headers, "authorization") ?? "")
     const expected = Buffer.from(`Bearer ${secret}`)
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw new HttpError(401, "Unauthorized.")
+    if (getQueryParam(req, "task") === "push") {
+      const push = await drainNotificationPush({}, 8)
+      sendJson(res, push ? 200 : 503, { push: push ?? null })
+      return
+    }
     let notifications = { published: 0, failed: 0 }
     try {
       notifications = await maintainSubmissionNotifications()
@@ -20,6 +26,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       console.error("submission_notification_maintenance_failed")
     }
     const cleanup = await cleanupExpiredSubmissions()
+    await drainNotificationPush({}, 8)
     const result = { ...cleanup, notifications }
     sendJson(res, cleanup.failed || notifications.failed ? 503 : 200, result)
   } catch (error) { handleApiError(res, error) }

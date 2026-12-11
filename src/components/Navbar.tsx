@@ -11,6 +11,7 @@ import { Bell, Inbox, LayoutDashboard, LogOut, Settings, UsersRound } from "luci
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { StatusDot } from "@/components/ui/status-dot"
 import { ThemeToggle } from "@/components/ThemeToggle"
 import {
   DropdownMenu,
@@ -86,7 +87,7 @@ export function Navbar({
               <Link to="/notifications">
                 <span className="relative inline-flex" aria-hidden="true">
                   <Bell className="size-4" />
-                  {unreadNotifications ? <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-destructive" /> : null}
+                  {unreadNotifications ? <StatusDot className="absolute -top-0.5 -right-0.5" /> : null}
                 </span>
               </Link>
             </Button>

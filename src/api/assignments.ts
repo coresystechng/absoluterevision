@@ -1,6 +1,7 @@
 import { format, parseISO } from "date-fns"
 
 import { notificationsChangedEvent } from "@/api/notifications"
+import { requestNotificationPushFlush } from "@/api/notification-push"
 import { initDb, query } from "@/lib/db"
 import { toDateInputValue, toIsoDateTime, toTimeInputValue } from "@/lib/date-values"
 import {
@@ -187,8 +188,10 @@ function normalizeActorName(actorName?: string | null) {
   return actorName?.trim() || "Someone"
 }
 
-function refreshNotifications() {
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(notificationsChangedEvent))
+function refreshNotifications(assignmentId: number) {
+  if (typeof window === "undefined") return
+  window.dispatchEvent(new Event(notificationsChangedEvent))
+  requestNotificationPushFlush(assignmentId)
 }
 
 function refreshNotificationsOnWorkflowChange(
@@ -197,7 +200,7 @@ function refreshNotificationsOnWorkflowChange(
   progressStage: AssignmentProgressStage,
 ) {
   if (previous.status !== status || previous.progressStage !== progressStage) {
-    refreshNotifications()
+    refreshNotifications(previous.id)
   }
 }
 
@@ -570,7 +573,7 @@ export async function update(userId: string, id: number, input: AssignmentInput,
       return null
     }
 
-    refreshNotifications()
+    refreshNotifications(id)
     const updated = await getById(userId, id)
     if (!updated) {
       return null

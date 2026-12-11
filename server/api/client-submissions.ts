@@ -247,6 +247,8 @@ export async function retrySubmissionIntake(body: Record<string, unknown>) {
 async function publishSubmissionNotificationFastPath(submissionId: string) {
   try {
     await publishPendingSubmissionNotifications({ submissionId, limit: 1 })
+    const { drainNotificationPush } = await import("./notification-push.js")
+    await drainNotificationPush({ submissionId }, 2)
   } catch {
     // The source-row marker is durable. Notification maintenance will retry it.
     console.warn("submission_ready_notification_deferred", { submissionId })

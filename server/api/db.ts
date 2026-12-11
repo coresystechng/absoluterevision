@@ -490,6 +490,10 @@ export async function saveAssignmentFile(input: {
       input.webContentLink,
     ],
   )
+  if (notifyOwner && rows[0]) {
+    const { drainNotificationPush } = await import("./notification-push.js")
+    await drainNotificationPush({ assignmentId: input.assignmentId }, 2)
+  }
   return rows[0]
 }
 

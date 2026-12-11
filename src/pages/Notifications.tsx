@@ -5,11 +5,13 @@ import { toast } from "sonner"
 
 import { canUseNotifications, createNotificationsClient, notificationsChangedEvent, type NotificationItem, type NotificationPage } from "@/api/notifications"
 import { Navbar } from "@/components/Navbar"
+import { NotificationPushSettings } from "@/components/NotificationPushSettings"
 import { StatePanel } from "@/components/StatePanel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { StatusDot } from "@/components/ui/status-dot"
 import type { AuthUser } from "@/types"
 
 function formatNotificationDate(value: string) {
@@ -162,6 +164,8 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
           </div>
         </div>
 
+        <NotificationPushSettings />
+
         {error ? (
           <StatePanel context="page" tone="error" icon={Bell} title="Could not load notifications" description={error.message} primaryAction={{ label: "Try again", onClick: () => void load() }} live="assertive" />
         ) : isLoading && !page ? (
@@ -180,11 +184,10 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         {href && opensSubmission ? <button type="button" className="text-left text-lg font-semibold underline-offset-4 hover:underline" onClick={() => void openNotification(item, href)} disabled={busy !== null || isLoading}>{item.title}</button> : <h2 className="text-lg font-semibold">{item.title}</h2>}
-                        {item.readAt ? <Badge variant="secondary">Read</Badge> : <Badge variant="info">New</Badge>}
+                        {item.readAt ? <Badge variant="secondary">Read</Badge> : <><StatusDot /><span className="sr-only">Unread</span></>}
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">{formatNotificationDate(item.createdAt)}</p>
                     </div>
-                    {!item.readAt ? <span className="sr-only">Unread</span> : null}
                   </CardHeader>
                   <CardContent className="grid gap-4">
                     {item.body ? <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.body}</p> : null}

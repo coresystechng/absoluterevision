@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { StatusDot } from "@/components/ui/status-dot"
 import { useWorkspace } from "@/hooks/useWorkspace"
 import { workspaceKeys, isWorkspaceCurrent } from "@/lib/workspace-cache"
 import type { AuthUser } from "@/types"
@@ -119,11 +120,14 @@ export function ClientSubmissions({ user, onSignOut }: { user: AuthUser; onSignO
                 <Card key={submission.id}>
                   <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
-                      <h2 className="break-words text-lg font-semibold">{submission.fullName}</h2>
+                      <div className="flex items-center gap-2">
+                        <h2 className="min-w-0 break-words text-lg font-semibold">{submission.fullName}</h2>
+                        {!submission.convertedAt && !hasPending ? <><StatusDot /><span className="sr-only">New submission</span></> : null}
+                      </div>
                       <a href={`mailto:${submission.email}`} className="mt-1 block break-all text-sm text-muted-foreground underline underline-offset-4">{submission.email}</a>
                       <p className="mt-2 text-xs text-muted-foreground">Received {new Date(submission.submittedAt).toLocaleString()} · {readyFiles.length} of {submission.files.length} files uploaded</p>
                     </div>
-                    <Badge variant={submission.convertedAt ? "secondary" : "outline"}>{submission.convertedAt ? "Assignment created" : hasPending ? "Uploading" : "New"}</Badge>
+                    {submission.convertedAt ? <Badge variant="secondary">Assignment created</Badge> : hasPending ? <Badge variant="outline">Uploading</Badge> : null}
                   </CardHeader>
                   <CardContent className="grid gap-4">
                     <ul className="grid gap-2" aria-label={`Files from ${submission.fullName}`}>
