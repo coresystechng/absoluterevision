@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { MoreHorizontal, Pencil, Plus, Trash2, UserMinus, UserPlus, UsersRound } from "lucide-react"
+import { ArrowLeft, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, UserPlus, UsersRound } from "lucide-react"
+import { useLocation, useNavigate } from "react-router-dom"
 
 import { removeAll } from "@/api/assignments"
 import { canUseNotifications } from "@/api/notifications"
@@ -91,6 +92,8 @@ export function Settings({
   onSignOut: () => void | Promise<void>
 }) {
   const { profile, updateProfile: patchProfile, client } = useWorkspace()
+  const { state } = useLocation()
+  const navigate = useNavigate()
   const [displayName, setDisplayName] = useState(profile.displayName ?? "")
   const [isSaving, setIsSaving] = useState(false)
   const [dashboardFilters, setDashboardFilters] = useState<DashboardFilterPreferences>(
@@ -324,6 +327,19 @@ export function Settings({
       />
       <main className="mx-auto grid max-w-4xl gap-6 px-4 py-6">
         <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mb-3"
+            onClick={() => {
+              if (state?.fromApp === true) navigate(-1)
+              else navigate("/dashboard", { replace: true })
+            }}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back
+          </Button>
           <h1 className="text-3xl font-semibold tracking-normal">Settings</h1>
           <p className="mt-1 text-sm text-muted-foreground">Manage your profile and workspace preferences.</p>
         </div>

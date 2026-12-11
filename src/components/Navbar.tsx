@@ -114,7 +114,7 @@ export function Navbar({
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link to="/settings">
+                <Link to="/settings" state={{ fromApp: true }}>
                   <Settings className="h-4 w-4" />
                   Settings
                 </Link>

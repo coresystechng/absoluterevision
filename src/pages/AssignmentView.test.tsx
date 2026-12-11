@@ -19,7 +19,7 @@ vi.mock("@/components/AssignmentDialog", () => ({ AssignmentDialog: () => null }
 
 const getById = vi.mocked(assignmentApi.getById)
 const getActivities = vi.mocked(assignmentApi.getActivities)
-const user: AuthUser = { id: "user-1", email: "user@example.com", displayName: "User" }
+const user: AuthUser = { id: "user-1", email: "user@example.com", displayName: "User Example" }
 const assignment: Assignment = {
   id: 42, trackingCode: "AR-111111-222222-333333-902AF8", userId: user.id, teamId: 1, teamName: "Team",
   currentUserRole: "admin", assigneeUserId: user.id, assigneeName: "User", assigneeEmail: user.email,
@@ -71,7 +71,7 @@ describe("AssignmentView load states", () => {
     expect(await screen.findByRole("heading", { name: "Research brief" })).toBeVisible()
     expect(screen.getByRole("heading", { name: "Could not load activity" })).toBeVisible()
     await interaction.click(screen.getByRole("button", { name: "Try again" }))
-    expect(await screen.findByText(/created the assignment/i)).toBeVisible()
+    expect(await screen.findByText("User created the assignment")).toBeVisible()
   })
 
   it("keeps only the status above the assignment title and labels the facts card Details", async () => {
@@ -170,15 +170,15 @@ describe("AssignmentView load states", () => {
     expect(screen.getAllByText(expected).length).toBeGreaterThan(0)
   })
 
-  it("renders activity in chronological order", async () => {
+  it("renders activity in chronological order and shortens the leading actor name", async () => {
     getById.mockResolvedValue(assignment)
     getActivities.mockResolvedValue([
-      { id: 2, assignmentId: 42, userId: "u", actorName: "User", action: "updated", message: "Second event", createdAt: "2026-08-03T10:00:00Z" },
-      { id: 1, assignmentId: 42, userId: "u", actorName: "User", action: "created", message: "First event", createdAt: "2026-08-02T10:00:00Z" },
+      { id: 2, assignmentId: 42, userId: "u", actorName: "Avery Riley", action: "updated", message: "Avery Riley uploaded Avery Riley.pdf to assignment files", createdAt: "2026-08-03T10:00:00Z" },
+      { id: 1, assignmentId: 42, userId: "u", actorName: "Avery Riley", action: "created", message: "Created from client submission", createdAt: "2026-08-02T10:00:00Z" },
     ])
-    renderView(); await screen.findByText("First event")
+    renderView(); await screen.findByText("Created from client submission")
     const items = screen.getAllByRole("listitem")
-    expect(items[0]).toHaveTextContent("First event")
-    expect(items[1]).toHaveTextContent("Second event")
+    expect(items[0]).toHaveTextContent("Created from client submission")
+    expect(items[1]).toHaveTextContent("Avery uploaded Avery Riley.pdf to assignment files")
   })
 })

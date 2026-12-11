@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
+import { Link, Route, Routes, useLocation } from "react-router-dom"
 import { removeAll } from "@/api/assignments"
 import * as users from "@/api/users"
 import * as teams from "@/api/teams"
@@ -14,6 +15,33 @@ vi.mock("@/components/SignupInvitations", () => ({ SignupInvitations: () => null
 vi.mock("@/api/notifications", () => ({ canUseNotifications: (id: string) => id === "A" }))
 const user = { id: "A", email: "a@example.com", displayName: "Alice" }
 const profile = { ...user, activeTeamId: 1, dashboardFilters: { types: [], priorities: [], statuses: [] }, createdAt: "2026-01-01" }
+
+function PreviousPage() {
+  const { search, hash } = useLocation()
+  return <><Link to="/settings" state={{ fromApp: true }}>Workspace settings</Link><p>{search}{hash}</p></>
+}
+
+it("returns to the previous workspace page or falls back to Dashboard on a direct visit", async () => {
+  vi.mocked(users.getOrCreateUser).mockResolvedValue(profile)
+  vi.mocked(teams.getTeams).mockResolvedValue([])
+  vi.mocked(teams.getTeamMembers).mockResolvedValue([])
+  const routes = (
+    <Routes>
+      <Route path="/client-submissions" element={<PreviousPage />} />
+      <Route path="/settings" element={<Settings user={user} onSignOut={vi.fn()} />} />
+      <Route path="/dashboard" element={<h1>Dashboard</h1>} />
+    </Routes>
+  )
+  const visit = renderWithRouter(routes, { initialEntries: ["/client-submissions?status=converted#recent"], workspaceUser: user })
+  await visit.user.click(await screen.findByRole("link", { name: "Workspace settings" }))
+  await visit.user.click(await screen.findByRole("button", { name: "Back", exact: true }))
+  expect(await screen.findByText("?status=converted#recent")).toBeVisible()
+  visit.unmount()
+
+  const direct = renderWithRouter(routes, { initialEntries: ["/settings"], workspaceUser: user })
+  await direct.user.click(await screen.findByRole("button", { name: "Back", exact: true }))
+  expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeVisible()
+})
 
 it("shows the account ID as text and groups the owner's notification preferences", async () => {
   const sources: Array<string | null> = []
