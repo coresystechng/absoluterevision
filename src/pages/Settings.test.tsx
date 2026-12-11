@@ -34,12 +34,12 @@ it("returns to the previous workspace page or falls back to Dashboard on a direc
   )
   const visit = renderWithRouter(routes, { initialEntries: ["/client-submissions?status=converted#recent"], workspaceUser: user })
   await visit.user.click(await screen.findByRole("link", { name: "Workspace settings" }))
-  await visit.user.click(await screen.findByRole("button", { name: "Back", exact: true }))
+  await visit.user.click(await screen.findByRole("button", { name: /^Back$/ }))
   expect(await screen.findByText("?status=converted#recent")).toBeVisible()
   visit.unmount()
 
   const direct = renderWithRouter(routes, { initialEntries: ["/settings"], workspaceUser: user })
-  await direct.user.click(await screen.findByRole("button", { name: "Back", exact: true }))
+  await direct.user.click(await screen.findByRole("button", { name: /^Back$/ }))
   expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeVisible()
 })
 
