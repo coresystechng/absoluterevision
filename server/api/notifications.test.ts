@@ -21,7 +21,8 @@ beforeAll(async () => {
     CREATE ROLE browser_client NOLOGIN;
     CREATE TABLE assignments (
       id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, status TEXT NOT NULL,
-      progress_stage TEXT NOT NULL DEFAULT 'ai-draft'
+      progress_stage TEXT NOT NULL DEFAULT 'ai-draft',
+      title TEXT NOT NULL DEFAULT 'Research brief', category TEXT NOT NULL DEFAULT 'Assignment'
     );
     CREATE TABLE team_memberships (
       team_id INTEGER NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (team_id, user_id)
@@ -53,7 +54,6 @@ describe("private Notifbox PostgreSQL adapter", () => {
       INSERT INTO assignments (id, team_id, status) VALUES
         (101, 1, 'not-started'), (102, 2, 'not-started'), (103, 1, 'done');
       UPDATE assignments SET status = 'not-started' WHERE id = 101;
-      UPDATE assignments SET progress_stage = 'final-review' WHERE id = 101;
       UPDATE assignments SET status = 'ongoing' WHERE id IN (101, 102);
       UPDATE assignments SET status = 'completed' WHERE id IN (101, 103);
       UPDATE assignments SET status = 'ongoing' WHERE id = 101;
@@ -62,7 +62,8 @@ describe("private Notifbox PostgreSQL adapter", () => {
     const inbox = createInboxAdapter(query)
     const scope = { workspaceId: "intake/owner", recipientId: "owner" }
     const events = await inbox.listInbox(scope)
-    expect(events.map((item) => item.body)).toEqual(["Ongoing", "Completed", "Ongoing"])
+    expect(events.map((item) => item.body)).toEqual(["Status: Completed → Ongoing", "Status: Ongoing → Completed", "Status: Not Started → Ongoing"])
+    expect(events.map((item) => item.title)).toEqual(["Research brief", "Research brief", "Research brief"])
     expect(events.every((item) => item.type === "assignment.status-changed"
       && /^assignment\.status-changed:101:[\da-f-]+$/.test(item.eventKey))).toBe(true)
     expect(new Set(events.map((item) => item.eventKey)).size).toBe(3)
@@ -75,6 +76,38 @@ describe("private Notifbox PostgreSQL adapter", () => {
     expect(await inbox.listInbox(scope)).toEqual([])
     expect(await inbox.getUnreadCount(scope)).toBe(0)
     expect(await inbox.markRead({ ...scope, notificationId: events[0].id })).toBe(false)
+  })
+
+  it("serves progress changes, combined changes, and titles for existing status notifications", async () => {
+    await pg.exec(`
+      INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
+      INSERT INTO assignments (id, team_id, status, category) VALUES
+        (101, 1, 'not-started', 'Design'), (102, 2, 'ongoing', 'Assignment');
+      SELECT notifbox_private.publish_notification(
+        'intake/owner', 'assignment.status-changed:101:legacy', 'assignment.status-changed',
+        'Assignment status changed', 'Not Started', ARRAY['owner']
+      );
+      UPDATE notifbox_private.notifications SET source_assignment_id = 101, source_assignment_team_id = 1;
+      SET ROLE browser_client;
+      UPDATE assignments SET progress_stage = 'concept' WHERE id = 101;
+      UPDATE assignments SET progress_stage = 'drafts', status = 'ongoing' WHERE id = 101;
+      UPDATE assignments SET progress_stage = 'grammar-check' WHERE id = 102;
+      UPDATE assignments SET progress_stage = 'main-design' WHERE id = 101;
+      UPDATE assignments SET title = 'New design brief' WHERE id = 101;
+      RESET ROLE;
+    `)
+    const inbox = createInboxAdapter(query)
+    const scope = { workspaceId: "intake/owner", recipientId: "owner" }
+    const events = await inbox.listInbox(scope)
+    expect(events).toMatchObject([
+      {
+        type: "assignment.progress-changed", title: "New design brief", body: "Progress: Drafts → Main Design",
+        eventKey: expect.stringMatching(/^assignment\.progress-changed:101:/),
+      },
+      { type: "assignment.status-changed", title: "New design brief", body: "Status: Not Started → Ongoing\nProgress: Concept → Drafts" },
+      { type: "assignment.status-changed", title: "New design brief", body: "Not Started" },
+    ])
+    expect(await inbox.getUnreadCount(scope)).toBe(3)
   })
 
   it("leaves the browser role without effective store or routine access", async () => {

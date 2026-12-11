@@ -134,8 +134,7 @@ describe("assignment access control", () => {
       /^\s*UPDATE assignments/.test(sql),
     )
     expect(updateCall?.[1]).toEqual([42, "ongoing", "feedback", 60])
-    expect(listener).not.toHaveBeenCalled()
-    window.removeEventListener(notificationsChangedEvent, listener)
+    expect(listener).toHaveBeenCalledOnce()
     expect(assignment).toMatchObject({
       category: "Design",
       status: "ongoing",

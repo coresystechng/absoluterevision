@@ -95,7 +95,7 @@ The new tables and inbox index are created automatically on first intake/inbox r
 
 **Create assignment** lets an admin choose their team, assignee, title, type, priority, deadline, and notes. Conversion commits the assignment, client contact notes, uploaded files as Brief attachments, activity entry, and conversion marker in one PostgreSQL statement. Repeated conversion requests return the existing assignment. Files stay in Dropbox; the assignee uses the normal assignment Files section to download them. No email is sent automatically.
 
-After deploying assignment status notifications, sign in as the configured owner and open **Notifications** before testing assignment edits. Inbox initialization installs the database trigger. It records subsequent status transitions for assignments in teams the owner belongs to. Earlier transitions have no inbox entry.
+After deploying assignment notifications, sign in as the configured owner and open **Notifications** before testing assignment edits. Inbox initialization installs the database trigger. It records subsequent status and progress stage transitions for assignments in teams the owner belongs to. A single update that changes both appears as one notification.
 
 Uploads made before this feature was enabled remain in Dropbox and are not automatically imported. The empty inbox explains this. If reverting the feature, keep the two tables and their records to preserve client metadata; they can remain unused until the feature is restored.
 

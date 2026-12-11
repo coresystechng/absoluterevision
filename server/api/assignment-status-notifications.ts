@@ -1,3 +1,10 @@
+import { assignmentWorkflows } from "../../shared/assignment-workflows.js"
+
+const editorialStages = assignmentWorkflows.Assignment
+const designStages = assignmentWorkflows.Design
+const stageLabels = Object.fromEntries([...editorialStages, ...designStages].map(({ value, label }) => [value, label]))
+const legacyDesignStageLabels = Object.fromEntries(editorialStages.map(({ value }, index) => [value, designStages[index].label]))
+
 export const assignmentStatusNotificationSchema = `
   ALTER TABLE notifbox_private.notifications
     ADD COLUMN IF NOT EXISTS source_assignment_id INTEGER,
@@ -12,7 +19,15 @@ export const assignmentStatusNotificationSchema = `
     DECLARE
       v_owner TEXT;
       v_previous_status TEXT;
+      v_status_change TEXT;
+      v_previous_stage TEXT;
+      v_next_stage TEXT;
+      v_stage_change TEXT;
+      v_type TEXT;
       v_event_key TEXT;
+      v_stage_labels CONSTANT JSONB := $labels$${JSON.stringify(stageLabels)}$labels$::JSONB;
+      v_legacy_design_labels CONSTANT JSONB := $labels$${JSON.stringify(legacyDesignStageLabels)}$labels$::JSONB;
+      v_status_labels CONSTANT JSONB := '{"not-started":"Not Started","ongoing":"Ongoing","completed":"Completed"}'::JSONB;
     BEGIN
       -- Match the legacy schema migration so normalization creates no event.
       v_previous_status := CASE
@@ -20,7 +35,25 @@ export const assignmentStatusNotificationSchema = `
         WHEN OLD.status = 'not-started' THEN 'not-started'
         ELSE 'ongoing'
       END;
-      IF NEW.status = v_previous_status OR NEW.status NOT IN ('not-started', 'ongoing', 'completed') THEN
+      IF v_status_labels ->> NEW.status IS NULL THEN
+        RETURN NEW;
+      END IF;
+      IF NEW.status IS DISTINCT FROM v_previous_status THEN
+        v_status_change := 'Status: ' || (v_status_labels ->> v_previous_status) || ' → ' || (v_status_labels ->> NEW.status);
+      END IF;
+      -- Legacy rows may stage-normalize before their old status is canonicalized.
+      IF OLD.progress_stage IS DISTINCT FROM NEW.progress_stage AND v_status_labels ->> OLD.status IS NOT NULL THEN
+        v_previous_stage := COALESCE(
+          CASE WHEN OLD.category = 'Design' THEN v_legacy_design_labels ->> OLD.progress_stage END,
+          v_stage_labels ->> OLD.progress_stage,
+          CASE WHEN OLD.category = 'Design' THEN 'Concept' ELSE 'AI Draft' END
+        );
+        v_next_stage := v_stage_labels ->> NEW.progress_stage;
+        IF v_next_stage IS NOT NULL AND v_next_stage IS DISTINCT FROM v_previous_stage THEN
+          v_stage_change := 'Progress: ' || v_previous_stage || ' → ' || v_next_stage;
+        END IF;
+      END IF;
+      IF v_status_change IS NULL AND v_stage_change IS NULL THEN
         RETURN NEW;
       END IF;
 
@@ -32,11 +65,12 @@ export const assignmentStatusNotificationSchema = `
         RETURN NEW;
       END IF;
 
-      v_event_key := 'assignment.status-changed:' || NEW.id::TEXT || ':' || gen_random_uuid()::TEXT;
+      v_type := CASE WHEN v_status_change IS NULL THEN 'assignment.progress-changed' ELSE 'assignment.status-changed' END;
+      v_event_key := v_type || ':' || NEW.id::TEXT || ':' || gen_random_uuid()::TEXT;
       PERFORM notifbox_private.publish_notification(
-        'intake/' || v_owner, v_event_key, 'assignment.status-changed', 'Assignment status changed',
-        CASE NEW.status WHEN 'completed' THEN 'Completed'
-          WHEN 'ongoing' THEN 'Ongoing' ELSE 'Not Started' END,
+        'intake/' || v_owner, v_event_key, v_type,
+        CASE WHEN v_status_change IS NULL THEN 'Assignment progress changed' ELSE 'Assignment status changed' END,
+        concat_ws(chr(10), v_status_change, v_stage_change),
         ARRAY[v_owner]
       );
       UPDATE notifbox_private.notifications SET
@@ -46,8 +80,8 @@ export const assignmentStatusNotificationSchema = `
     END $function$
   $status_ddl$;
   CREATE OR REPLACE TRIGGER notifbox_assignment_status_changed
-    AFTER UPDATE OF status ON public.assignments
-    FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
+    AFTER UPDATE OF status, progress_stage ON public.assignments
+    FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status OR OLD.progress_stage IS DISTINCT FROM NEW.progress_stage)
     EXECUTE FUNCTION notifbox_private.record_assignment_status_change();
 `
 

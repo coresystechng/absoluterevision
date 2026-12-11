@@ -13,8 +13,13 @@ export function useNotificationsUnreadCount(userId: string, enabled = canUseNoti
 
     let active = true
     let loading = false
+    let refreshPending = false
     const refresh = async () => {
-      if (loading || document.visibilityState === "hidden") return
+      if (!active || document.visibilityState === "hidden") return
+      if (loading) {
+        refreshPending = true
+        return
+      }
       loading = true
       try {
         const count = await createNotificationsClient().getUnreadCount()
@@ -24,6 +29,10 @@ export function useNotificationsUnreadCount(userId: string, enabled = canUseNoti
         if (active) setResult(null)
       } finally {
         loading = false
+        if (refreshPending) {
+          refreshPending = false
+          void refresh()
+        }
       }
     }
 

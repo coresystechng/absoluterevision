@@ -66,21 +66,32 @@ describe("Notifications", () => {
     expect(screen.getByTestId("path")).toHaveTextContent("/client-submissions")
   })
 
-  it("opens the affected assignment after marking the status notification read", async () => {
+  it.each([
+    ["status", "42", "The status changed to Completed."],
+    ["progress", "43", "The progress changed to Review."],
+  ])("opens the affected assignment after marking the %s notification read", async (change, assignmentId, body) => {
     const user = userEvent.setup()
+    let resolveRead!: (changed: boolean) => void
+    mocks.markRead.mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveRead = resolve }))
     mocks.getInboxPage.mockResolvedValue({ items: [{
       ...item,
       id: "n2",
-      eventKey: "assignment.status-changed:42:17",
-      type: "assignment.status-changed",
-      title: "Assignment status changed",
-      body: "The status changed to Completed.",
+      eventKey: `assignment.${change}-changed:${assignmentId}:17`,
+      type: `assignment.${change}-changed`,
+      title: `Assignment ${change} changed`,
+      body,
     }], nextCursor: null })
     renderPage()
-    const notification = await screen.findByRole("button", { name: "Assignment status changed" })
-    await user.click(notification)
-    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/assignments/42"))
+    expect(await screen.findByRole("heading", { name: `Assignment ${change} changed` })).toBeVisible()
+    expect(screen.getByText(body)).toBeVisible()
+    const link = screen.getByRole("link", { name: "View assignment" })
+    const destination = `/assignments/${assignmentId}`
+    expect(link).toHaveAttribute("href", destination)
+    await user.click(link)
     expect(mocks.markRead).toHaveBeenCalledWith("n2")
+    expect(screen.getByTestId("path").textContent).toBe("/notifications")
+    resolveRead(true)
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe(destination))
   })
 
   it("leaves a status notification with an invalid assignment ID readable and dismissible", async () => {
@@ -92,6 +103,7 @@ describe("Notifications", () => {
     }], nextCursor: null })
     renderPage()
     expect(await screen.findByRole("heading", { name: "Assignment status changed" })).toBeVisible()
+    expect(screen.queryByRole("link", { name: "View assignment" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Mark Assignment status changed as read" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Dismiss Assignment status changed" })).toBeEnabled()
   })

@@ -19,12 +19,12 @@ function formatNotificationDate(value: string) {
 
 function notificationLink(item: NotificationItem) {
   if (item.type === "submission.ready") return "/client-submissions"
-  if (item.type !== "assignment.status-changed") return null
+  if (item.type !== "assignment.status-changed" && item.type !== "assignment.progress-changed") return null
 
   // Notifbox exposes the event key but has no dedicated assignment ID field.
-  const match = /^assignment\.status-changed:([1-9]\d*):[^:]+$/.exec(item.eventKey)
-  if (!match || !Number.isSafeInteger(Number(match[1]))) return null
-  return `/assignments/${match[1]}`
+  const [type, assignmentId, transitionId, ...extra] = item.eventKey.split(":")
+  if (type !== item.type || !assignmentId || !/^[1-9]\d*$/.test(assignmentId) || !Number.isSafeInteger(Number(assignmentId)) || !transitionId || extra.length) return null
+  return `/assignments/${assignmentId}`
 }
 
 function notifyChanged() {
@@ -167,13 +167,14 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
           <div className="grid gap-4" aria-busy={isLoading || undefined}>
             {page?.items.map((item) => {
               const href = notificationLink(item)
+              const opensSubmission = item.type === "submission.ready"
               const actionBusy = busy?.endsWith(`:${item.id}`)
               return (
                 <Card key={item.id} className={item.readAt ? undefined : "border-primary/40"}>
                   <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        {href ? <button type="button" className="text-left text-lg font-semibold underline-offset-4 hover:underline" onClick={() => void openNotification(item, href)} disabled={busy !== null || isLoading}>{item.title}</button> : <h2 className="text-lg font-semibold">{item.title}</h2>}
+                        {href && opensSubmission ? <button type="button" className="text-left text-lg font-semibold underline-offset-4 hover:underline" onClick={() => void openNotification(item, href)} disabled={busy !== null || isLoading}>{item.title}</button> : <h2 className="text-lg font-semibold">{item.title}</h2>}
                         {item.readAt ? <Badge variant="secondary">Read</Badge> : <Badge variant="info">New</Badge>}
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">{formatNotificationDate(item.createdAt)}</p>
@@ -183,6 +184,19 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
                   <CardContent className="grid gap-4">
                     {item.body ? <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.body}</p> : null}
                     <div className="flex flex-wrap items-center gap-2">
+                      {href && !opensSubmission ? (
+                        <Button asChild variant="outline" size="sm">
+                          <Link to={href} aria-disabled={busy !== null || isLoading || undefined} onClick={(event) => {
+                            if (busy !== null || isLoading) {
+                              event.preventDefault()
+                              return
+                            }
+                            if (item.readAt || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                            event.preventDefault()
+                            void openNotification(item, href)
+                          }}>View assignment</Link>
+                        </Button>
+                      ) : null}
                       {!item.readAt ? <Button variant="ghost" size="sm" disabled={busy !== null || isLoading} onClick={() => void runAction(item.id, "markRead")} aria-label={`Mark ${item.title} as read`}>{actionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}Mark read</Button> : null}
                       <Button variant="ghost" size="sm" disabled={busy !== null || isLoading} onClick={() => void runAction(item.id, "dismiss")} aria-label={`Dismiss ${item.title}`}>{actionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}Dismiss</Button>
                     </div>

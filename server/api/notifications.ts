@@ -235,11 +235,14 @@ export function createInboxAdapter(query: Query = defaultQuery): InboxAdapter {
     },
 
     async getInboxPage({ workspaceId, recipientId, limit, cursor }) {
-      const rows = await query<PageRow>(`SELECT n.id, n.event_key AS "eventKey", n.type, n.title, n.body,
+      const rows = await query<PageRow>(`SELECT n.id, n.event_key AS "eventKey", n.type,
+          COALESCE(NULLIF(btrim(source_assignment.title), ''), n.title) AS title, n.body,
           n.created_at AS "createdAt", rn.read_at AS "readAt", rn.sequence_id AS "sequenceId"
         FROM notifbox_private.recipient_notifications rn
         JOIN notifbox_private.notifications n
           ON n.workspace_id = rn.workspace_id AND n.id = rn.notification_id
+        LEFT JOIN public.assignments source_assignment
+          ON source_assignment.id = n.source_assignment_id AND source_assignment.team_id = n.source_assignment_team_id
         WHERE rn.workspace_id = $1 AND rn.recipient_id = $2 AND rn.dismissed_at IS NULL
           AND ($3::BIGINT IS NULL OR rn.sequence_id < $3::BIGINT)
           AND ${visibleNotification}

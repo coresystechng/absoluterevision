@@ -1,5 +1,4 @@
 import { SubmissionsCount } from "@/components/SubmissionsCount"
-import { NotificationCount } from "@/components/NotificationCount"
 import { canUseNotifications } from "@/api/notifications"
 import { useNotificationsUnreadCount } from "@/hooks/useNotificationsUnreadCount"
 import { useId, useRef, useState } from "react"
@@ -83,8 +82,13 @@ export function Navbar({
         <div className="flex items-center gap-2">
           <ThemeToggle compact />
           {notificationsEnabled ? (
-            <Button asChild variant="ghost" className="relative h-10 w-10 p-0" aria-label={unreadNotifications ? `Open notifications, ${unreadNotifications} unread` : "Open notifications"}>
-              <Link to="/notifications"><Bell className="h-4 w-4" aria-hidden="true" /><NotificationCount count={unreadNotifications} /></Link>
+            <Button asChild variant="ghost" size="icon" className="h-10 w-10" aria-label={unreadNotifications ? `Open notifications, ${unreadNotifications} unread` : "Open notifications"}>
+              <Link to="/notifications">
+                <span className="relative inline-flex" aria-hidden="true">
+                  <Bell className="size-4" />
+                  {unreadNotifications ? <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-destructive" /> : null}
+                </span>
+              </Link>
             </Button>
           ) : null}
           <DropdownMenu>
