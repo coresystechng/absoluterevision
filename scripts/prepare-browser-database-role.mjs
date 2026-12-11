@@ -20,7 +20,8 @@ try {
   const statements = [
     sql.query(`CREATE ROLE ${quote(role)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '${password}'`),
     sql.query(`GRANT USAGE ON SCHEMA public TO ${quote(role)}`),
-    sql.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${tables.map(quote).join(", ")} TO ${quote(role)}`),
+    sql.query(`GRANT SELECT ON ${tables.map(quote).join(", ")} TO ${quote(role)}`),
+    sql.query(`GRANT INSERT, UPDATE, DELETE ON assignment_activities, assignment_storage_folders, assignment_files TO ${quote(role)}`),
     ...sequences.filter((row) => row.name).map((row) => sql.query(`GRANT USAGE, SELECT ON SEQUENCE ${row.name.split(".").map(quote).join(".")} TO ${quote(role)}`)),
   ]
   await sql.transaction(statements)

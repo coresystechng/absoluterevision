@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless"
 
+import { assignmentFileOutboxSchema, publishPendingAssignmentFileNotifications } from "./assignment-file-notifications.js"
 import { migrateLegacySchema } from "./legacy-schema.js"
 
 import type { AssignmentFileCategory } from "./files.js"
@@ -169,6 +170,7 @@ export function initFilesDb() {
         UNIQUE (provider, provider_file_id)
       )
     `)
+    await query(assignmentFileOutboxSchema)
 
     await query("ALTER TABLE assignments ADD COLUMN IF NOT EXISTS due_time TIME")
     await query("ALTER TABLE assignments ADD COLUMN IF NOT EXISTS tracking_code TEXT")
@@ -257,7 +259,10 @@ export function initFilesDb() {
           'final-review'
         )
     `)
-  })()
+  })().catch((error) => {
+    initPromise = null
+    throw error
+  })
 
   return initPromise
 }
@@ -440,12 +445,8 @@ export async function saveAssignmentFile(input: {
   webContentLink: string | null
 }) {
   await initFilesDb()
-  const notifyOwner = Boolean(process.env.DROPBOX_OWNER_USER_ID?.trim())
-  if (notifyOwner) {
-    const { initNotifboxDb } = await import("./notifications.js")
-    await initNotifboxDb()
-  }
-  const rows = await query<AssignmentFileRow>(
+  const ownerUserId = process.env.DROPBOX_OWNER_USER_ID?.trim() || null
+  const persist = () => query<AssignmentFileRow>(
     `WITH saved AS (INSERT INTO assignment_files
        (
          assignment_id,
@@ -474,9 +475,14 @@ export async function saveAssignmentFile(input: {
          web_content_link = EXCLUDED.web_content_link,
          status = 'ready',
          updated_at = NOW()
-     RETURNING *)
-     SELECT saved.*${notifyOwner ? ", notifbox_private.record_assignment_file_upload(saved.id, saved.assignment_id)" : ""}
-     FROM saved`,
+     RETURNING *), queued AS (
+       INSERT INTO assignment_file_private.notification_outbox (file_id, assignment_id, team_id, owner_user_id)
+       SELECT saved.id, a.id, a.team_id, m.user_id
+       FROM saved
+       JOIN public.assignments a ON a.id = saved.assignment_id
+       JOIN public.team_memberships m ON m.team_id = a.team_id AND m.user_id = $11
+       ON CONFLICT (file_id, assignment_id) DO NOTHING
+     ) SELECT * FROM saved`,
     [
       input.assignmentId,
       input.userId,
@@ -488,11 +494,24 @@ export async function saveAssignmentFile(input: {
       input.category,
       input.webViewLink,
       input.webContentLink,
+      ownerUserId,
     ],
   )
-  if (notifyOwner && rows[0]) {
-    const { drainNotificationPush } = await import("./notification-push.js")
-    await drainNotificationPush({ assignmentId: input.assignmentId }, 2)
+  const rows = await persist().catch((error: unknown) => {
+    const code = error instanceof Error && "code" in error ? error.code : undefined
+    // Retry metadata using the same Dropbox ID. A dropped database response can
+    // otherwise leave the caller unsure whether the upload was already saved.
+    if (typeof code === "string" && !/^(08|40|57P0[123])/.test(code)) throw error
+    return persist()
+  })
+  if (ownerUserId && rows[0]) {
+    try {
+      await publishPendingAssignmentFileNotifications(input.assignmentId, 2)
+      const { drainNotificationPush } = await import("./notification-push.js")
+      await drainNotificationPush({ assignmentId: input.assignmentId }, 2)
+    } catch {
+      console.error("assignment_file_notification_delivery_failed")
+    }
   }
   return rows[0]
 }

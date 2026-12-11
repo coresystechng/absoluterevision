@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/check-preview-database.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "email:check": "node --env-file=.env.local scripts/check-submission-email.mjs",

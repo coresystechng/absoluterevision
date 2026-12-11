@@ -89,9 +89,20 @@ function quoteIdentifier(value: string) {
 
 export async function initializeNotifboxSchema(query: Query, browserRole: string, ownerUserId?: string) {
   const role = quoteIdentifier(browserRole)
+  const roleName = `convert_from(decode('${Buffer.from(browserRole).toString('hex')}', 'hex'), 'UTF8')`
   await query(`DO $migration$ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('absoluterevision:notifbox-schema'));
+    IF to_regclass('notifbox_private.schema_versions') IS NOT NULL THEN
+      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 2 AND browser_role = ${roleName}) THEN
+        RETURN;
+      END IF;
+    END IF;
+    -- Assignment writers lock their assignment before appending to the inbox.
+    LOCK TABLE public.assignments IN SHARE ROW EXCLUSIVE MODE;
     CREATE SCHEMA IF NOT EXISTS notifbox_private;
+    CREATE TABLE IF NOT EXISTS notifbox_private.schema_versions (
+      version INTEGER NOT NULL, browser_role TEXT NOT NULL, PRIMARY KEY (version, browser_role)
+    );
     CREATE TABLE IF NOT EXISTS notifbox_private.notifications (
       sequence_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       id UUID NOT NULL DEFAULT gen_random_uuid(),
@@ -191,6 +202,15 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     ${assignmentStatusNotificationSchema}
     ${assignmentFileNotificationSchema}
     ${notificationPushSchema}
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.assignments, public.team_memberships FROM PUBLIC, ${role};
+    IF to_regclass('public.teams') IS NOT NULL THEN
+      REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.teams FROM PUBLIC, ${role};
+    END IF;
+    IF to_regclass('public.users') IS NOT NULL THEN
+      REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.users FROM PUBLIC, ${role};
+    END IF;
+    INSERT INTO notifbox_private.schema_versions(version, browser_role)
+    VALUES (2, ${roleName}) ON CONFLICT DO NOTHING;
     REVOKE ALL ON SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL TABLES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
@@ -201,6 +221,12 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     REVOKE ALL ON FUNCTION notifbox_private.enqueue_browser_push() FROM PUBLIC, ${role};
   END $migration$`)
   const access = await query<{ unsafe: boolean }>(`SELECT
+    EXISTS (
+      SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace ns ON ns.oid = c.relnamespace
+      WHERE ns.nspname = 'public' AND c.relname IN ('assignments','users','teams','team_memberships')
+        AND (has_any_column_privilege($1, c.oid, 'INSERT, UPDATE')
+          OR has_table_privilege($1, c.oid, 'DELETE, TRUNCATE, TRIGGER'))
+    ) OR
     has_schema_privilege($1, 'notifbox_private', 'USAGE') OR
     has_table_privilege($1, 'notifbox_private.notifications', 'SELECT, INSERT, UPDATE, DELETE') OR
     has_table_privilege($1, 'notifbox_private.recipient_notifications', 'SELECT, INSERT, UPDATE, DELETE') OR
@@ -361,9 +387,15 @@ export async function toNotificationsFetchRequest(req: ApiRequest) {
 }
 
 export async function handleNotificationsRequest(req: ApiRequest, res: ApiResponse) {
+  const view = getQueryParam(req, "view")
+  if (view === "assignment-update") {
+    const user = await requireVerifiedUser(req)
+    const { handleAssignmentMutation } = await import("./assignment-mutations.js")
+    await handleAssignmentMutation(req, res, user.id)
+    return
+  }
   const ownerUserId = configuredOwnerUserId()
   const user = await requireVerifiedUser(req)
-  const view = getQueryParam(req, "view")
   if (view === "push-flush") {
     const { handlePushFlush } = await import("./notification-push.js")
     await handlePushFlush(req, res, user.id, ownerUserId)

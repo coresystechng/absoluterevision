@@ -33,6 +33,10 @@ export const assignmentStatusNotificationSchema = `
       v_legacy_design_labels CONSTANT JSONB := $labels$${JSON.stringify(legacyDesignStageLabels)}$labels$::JSONB;
       v_status_labels CONSTANT JSONB := '{"not-started":"Not Started","ongoing":"Ongoing","completed":"Completed"}'::JSONB;
     BEGIN
+      IF SESSION_USER IS DISTINCT FROM CURRENT_USER
+        OR current_setting('absoluterevision.assignment_mutation', TRUE) IS DISTINCT FROM 'on' THEN
+        RETURN NEW;
+      END IF;
       -- Match the legacy schema migration so normalization creates no event.
       v_previous_status := CASE
         WHEN OLD.status IN ('completed', 'done') THEN 'completed'

@@ -1,6 +1,6 @@
 import { format, parseISO } from "date-fns"
 
-import { notificationsChangedEvent } from "@/api/notifications"
+import { bearerFetch, notificationsChangedEvent } from "@/api/notifications"
 import { requestNotificationPushFlush } from "@/api/notification-push"
 import { initDb, query } from "@/lib/db"
 import { toDateInputValue, toIsoDateTime, toTimeInputValue } from "@/lib/date-values"
@@ -202,6 +202,30 @@ function refreshNotificationsOnWorkflowChange(
   if (previous.status !== status || previous.progressStage !== progressStage) {
     refreshNotifications(previous.id)
   }
+}
+
+type AssignmentWorkflowUpdate = { status: AssignmentStatus; progressStage: AssignmentProgressStage; progress: number }
+type AssignmentEdit = ReturnType<typeof normalizeInput> & { teamId: number; assigneeUserId: string }
+
+async function writeAssignment(update:
+  | { mode: "create"; values: AssignmentEdit }
+  | { mode: "edit"; id: number; values: AssignmentEdit }
+  | { mode: "status" | "progress"; id: number; values: AssignmentWorkflowUpdate }
+  | { mode: "delete"; id: number }
+  | { mode: "delete-all"; teamId?: number },
+): Promise<number | null> {
+  const response = await bearerFetch("/api/notifications?view=assignment-update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  })
+  const result = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new Error(typeof result?.error === "string" ? result.error : "Could not update the assignment.")
+  }
+  if (result?.id === null) return null
+  if (Number.isSafeInteger(result?.id) && result.id > 0 && (!("id" in update) || result.id === update.id)) return result.id
+  throw new Error("The server returned an invalid assignment update response.")
 }
 
 function priorityLabel(priority: AssignmentPriority) {
@@ -472,40 +496,9 @@ export async function create(userId: string, input: AssignmentInput, actorName?:
     const assigneeUserId = data.assigneeUserId ?? userId
     await requireTeamMember(teamId, assigneeUserId)
 
-    const rows = await query<{ id: number }>(
-      `INSERT INTO assignments
-        (
-          user_id,
-          team_id,
-          assignee_user_id,
-          title,
-          category,
-          priority,
-          status,
-          progress_stage,
-          due_date,
-          due_time,
-          progress,
-          notes
-        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       RETURNING id`,
-      [
-        userId,
-        teamId,
-        assigneeUserId,
-        data.title,
-        data.category,
-        data.priority,
-        data.status,
-        data.progressStage,
-        data.dueDate,
-        data.dueTime,
-        data.progress,
-        data.notes,
-      ],
-    )
-    const assignment = await getById(userId, rows[0].id)
+    const id = await writeAssignment({ mode: "create", values: { ...data, teamId, assigneeUserId } })
+    if (id === null) throw new Error("Assignment could not be created.")
+    const assignment = await getById(userId, id)
     if (!assignment) {
       throw new Error("Assignment could not be loaded.")
     }
@@ -538,38 +531,7 @@ export async function update(userId: string, id: number, input: AssignmentInput,
     const assigneeUserId = data.assigneeUserId ?? current.assignee_user_id
     await requireTeamMember(teamId, assigneeUserId)
 
-    const rows = await query<{ id: number }>(
-      `UPDATE assignments
-       SET team_id = $2,
-           assignee_user_id = $3,
-           title = $4,
-           category = $5,
-           priority = $6,
-           status = $7,
-           progress_stage = $8,
-           due_date = $9,
-           due_time = $10,
-           progress = $11,
-           notes = $12,
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING id`,
-      [
-        id,
-        teamId,
-        assigneeUserId,
-        data.title,
-        data.category,
-        data.priority,
-        data.status,
-        data.progressStage,
-        data.dueDate,
-        data.dueTime,
-        data.progress,
-        data.notes,
-      ],
-    )
-    if (!rows[0]) {
+    if (await writeAssignment({ mode: "edit", id, values: { ...data, teamId, assigneeUserId } }) === null) {
       return null
     }
 
@@ -608,17 +570,7 @@ export async function updateStatus(
       normalizeAssignmentProgressStage(current.progress_stage ?? current.status, assignmentType),
     )
     const progress = getAssignmentProgress(nextStatus, progressStage, assignmentType)
-    const rows = await query<{ id: number }>(
-      `UPDATE assignments
-       SET status = $2,
-           progress_stage = $3,
-           progress = $4,
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING id`,
-      [id, nextStatus, progressStage, progress],
-    )
-    if (!rows[0]) {
+    if (await writeAssignment({ mode: "status", id, values: { status: nextStatus, progressStage, progress } }) === null) {
       return null
     }
 
@@ -653,17 +605,7 @@ export async function updateProgressStage(
     const nextProgressStage = normalizeAssignmentProgressStage(progressStage, assignmentType)
     const status: AssignmentStatus = "ongoing"
     const progress = getAssignmentProgress(status, nextProgressStage, assignmentType)
-    const rows = await query<{ id: number }>(
-      `UPDATE assignments
-       SET status = $2,
-           progress_stage = $3,
-           progress = $4,
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING id`,
-      [id, status, nextProgressStage, progress],
-    )
-    if (!rows[0]) {
+    if (await writeAssignment({ mode: "progress", id, values: { status, progressStage: nextProgressStage, progress } }) === null) {
       return null
     }
 
@@ -688,7 +630,7 @@ export async function remove(userId: string, id: number) {
       return
     }
 
-    await query("DELETE FROM assignments WHERE id = $1", [id])
+    await writeAssignment({ mode: "delete", id })
   } catch (error) {
     console.error("Failed to delete assignment", error)
     throw error
@@ -700,20 +642,8 @@ export async function removeAll(userId: string, teamId?: number | null) {
     await initDb()
     if (teamId) {
       await requireAdminTeam(userId, teamId)
-      await query("DELETE FROM assignments WHERE team_id = $1", [teamId])
-      return
     }
-
-    await query(
-      `DELETE FROM assignments
-       WHERE team_id IN (
-         SELECT team_id
-         FROM team_memberships
-         WHERE user_id = $1
-           AND role = 'admin'
-       )`,
-      [userId],
-    )
+    await writeAssignment({ mode: "delete-all", teamId: teamId || undefined })
   } catch (error) {
     console.error("Failed to delete assignments", error)
     throw error

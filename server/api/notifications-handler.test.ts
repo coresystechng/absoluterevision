@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { HttpError } from "./http.js"
+import { initFilesDb } from "./db.js"
 
 const auth = vi.hoisted(() => ({ requireVerifiedUser: vi.fn() }))
 vi.mock("./session.js", () => auth)
@@ -57,6 +58,41 @@ afterAll(async () => { await pg?.close() })
 afterEach(() => vi.unstubAllEnvs())
 
 describe("deployed /api/notifications alias", () => {
+  it("authorizes assignment writes against both teams and publishes only the accepted edit", async () => {
+    await initFilesDb()
+    await pg.exec(`
+      INSERT INTO users (id, email) VALUES ('owner', 'owner@example.test'), ('admin', 'admin@example.test'), ('member', 'member@example.test');
+      INSERT INTO teams (id, name, admin_user_id) VALUES (101, 'Visible', 'admin'), (102, 'Restricted', 'owner');
+      INSERT INTO team_memberships (team_id, user_id, role) VALUES
+        (101, 'owner', 'member'), (101, 'admin', 'admin'), (101, 'member', 'member'), (102, 'owner', 'admin');
+    `)
+    const req = notificationRequest()
+    const submit = async (userId: string, body: object) => {
+      auth.requireVerifiedUser.mockResolvedValueOnce({ id: userId })
+      const res = response()
+      await handler({ ...req, method: "POST", query: { ...req.query, view: "assignment-update" }, body } as never, res as never)
+      expect(res.status).toHaveBeenCalledWith(200)
+      return res.json.mock.calls[0]?.[0] as { id: number | null }
+    }
+    const values = { teamId: 101, assigneeUserId: "member", title: "History project", category: "Assignment",
+      priority: "high", status: "ongoing", progressStage: "humaned", dueDate: "2027-02-03", dueTime: "15:45", notes: null }
+    const { id } = await submit("admin", { mode: "create", userId: "member", values })
+    expect(id).toBeTypeOf("number")
+    expect(await submit("member", { id, mode: "status", values: { status: "completed", progressStage: "final-review" } })).toEqual({ id: null })
+    expect(await submit("admin", { id, mode: "edit", values: { ...values, teamId: 102, assigneeUserId: "owner" } })).toEqual({ id: null })
+    expect(await submit("admin", { id, mode: "edit", values: { ...values, title: "Revised", assigneeUserId: "owner" } })).toEqual({ id })
+    expect(await submit("admin", { id, mode: "progress", values: { status: "ongoing", progressStage: "grammar-check", progress: 99 } })).toEqual({ id })
+    expect(await submit("admin", { id, mode: "status", values: { status: "completed", progressStage: "grammar-check" } })).toEqual({ id })
+    expect((await pg.query("SELECT user_id, assignee_user_id, title, progress, progress_stage FROM assignments WHERE id = $1", [id])).rows)
+      .toEqual([{ user_id: "admin", assignee_user_id: "owner", title: "Revised", progress: 100, progress_stage: "final-review" }])
+    expect((await pg.query("SELECT type FROM notifbox_private.notifications ORDER BY sequence_id")).rows)
+      .toEqual([{ type: "assignment.details-changed" }, { type: "assignment.progress-changed" }, { type: "assignment.status-changed" }])
+    expect(await submit("member", { id, mode: "delete" })).toEqual({ id: null })
+    expect(await submit("admin", { mode: "delete-all", teamId: 102 })).toEqual({ id: null })
+    expect(await submit("admin", { id, mode: "delete" })).toEqual({ id })
+    await pg.exec("TRUNCATE notifbox_private.notifications CASCADE")
+  })
+
   it("denies missing owner configuration before authentication or database access", async () => {
     delete process.env.DROPBOX_OWNER_USER_ID
     const res = response()

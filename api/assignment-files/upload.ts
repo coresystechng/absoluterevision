@@ -103,6 +103,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       userId,
       actorName,
       message: `${actorName} uploaded ${uploadedFile.name} to assignment files`,
+    }).catch(() => {
+      console.error("assignment_file_upload_activity_failed")
     })
 
     sendJson(res, 200, { file: mapAssignmentFile(row) })

@@ -16,6 +16,13 @@ let pg: PGlite
 const query = async <T>(sql: string, params: readonly unknown[] = []) =>
   (await pg.query(sql, [...params])).rows as T[]
 
+function trustedAssignmentMutation(sql: string) {
+  return pg.exec(`BEGIN;
+    SELECT set_config('absoluterevision.assignment_mutation', 'on', TRUE);
+    ${sql}
+    COMMIT;`)
+}
+
 beforeAll(async () => {
   pg = await PGlite.create()
   await pg.exec(`
@@ -50,6 +57,18 @@ beforeEach(async () => {
 afterAll(async () => { await pg?.close() })
 
 describe("private Notifbox PostgreSQL adapter", () => {
+  it("skips table and trigger DDL on the second initialization of a migrated database", async () => {
+    await pg.exec(`CREATE FUNCTION public.reject_repeated_migration() RETURNS event_trigger
+      LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'unexpected migration DDL'; END $$;
+      CREATE EVENT TRIGGER reject_repeated_migration ON ddl_command_start
+      WHEN TAG IN ('ALTER TABLE', 'CREATE TRIGGER') EXECUTE FUNCTION public.reject_repeated_migration();`)
+    try {
+      await initializeNotifboxSchema(query, "browser_client", "owner")
+    } finally {
+      await pg.exec("DROP EVENT TRIGGER reject_repeated_migration; DROP FUNCTION public.reject_repeated_migration();")
+    }
+  })
+
   it("dispatches private assignment pushes with origin isolation, leases and retries", async () => {
     const origin = "https://app.example.test"
     const endpoint = "https://fcm.googleapis.com/fcm/send/test-device"
@@ -59,7 +78,7 @@ describe("private Notifbox PostgreSQL adapter", () => {
     await query(`INSERT INTO notifbox_private.push_devices
       (workspace_id, recipient_id, origin, vapid_public_key, endpoint, p256dh, auth)
       VALUES ('intake/owner', 'owner', $1, $2, $3, $4, $5)`, [origin, publicKey, endpoint, p256dh, auth])
-    await pg.exec(`
+    await trustedAssignmentMutation(`
       INSERT INTO team_memberships VALUES (1, 'owner'), (1, 'actor'), (2, 'outsider');
       INSERT INTO assignments (id, team_id, status, notes) VALUES (101, 1, 'ongoing', 'Private notes');
       UPDATE assignments SET status = 'completed' WHERE id = 101;
@@ -94,16 +113,14 @@ describe("private Notifbox PostgreSQL adapter", () => {
   })
 
   it("records only owner-visible status transitions from assignment writes", async () => {
-    await pg.exec(`
+    await trustedAssignmentMutation(`
       INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
-      SET ROLE browser_client;
       INSERT INTO assignments (id, team_id, status) VALUES
         (101, 1, 'not-started'), (102, 2, 'not-started'), (103, 1, 'done');
       UPDATE assignments SET status = 'not-started' WHERE id = 101;
       UPDATE assignments SET status = 'ongoing' WHERE id IN (101, 102);
       UPDATE assignments SET status = 'completed' WHERE id IN (101, 103);
       UPDATE assignments SET status = 'ongoing' WHERE id = 101;
-      RESET ROLE;
     `)
     const inbox = createInboxAdapter(query)
     const scope = { workspaceId: "intake/owner", recipientId: "owner" }
@@ -115,7 +132,9 @@ describe("private Notifbox PostgreSQL adapter", () => {
     expect(new Set(events.map((item) => item.eventKey)).size).toBe(3)
     expect(await inbox.getUnreadCount({ ...scope, recipientId: "other" })).toBe(0)
 
-    await pg.exec("BEGIN; UPDATE assignments SET status = 'completed' WHERE id = 101; ROLLBACK")
+    await pg.exec(`BEGIN;
+      SELECT set_config('absoluterevision.assignment_mutation', 'on', TRUE);
+      UPDATE assignments SET status = 'completed' WHERE id = 101; ROLLBACK`)
     expect(await inbox.listInbox(scope)).toEqual(events)
 
     await pg.exec("DELETE FROM team_memberships WHERE team_id = 1 AND user_id = 'owner'")
@@ -125,7 +144,7 @@ describe("private Notifbox PostgreSQL adapter", () => {
   })
 
   it("serves progress changes, combined changes, and titles for existing status notifications", async () => {
-    await pg.exec(`
+    await trustedAssignmentMutation(`
       INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
       INSERT INTO assignments (id, team_id, status, category) VALUES
         (101, 1, 'not-started', 'Design'), (102, 2, 'ongoing', 'Assignment');
@@ -134,12 +153,10 @@ describe("private Notifbox PostgreSQL adapter", () => {
         'Assignment status changed', 'Not Started', ARRAY['owner']
       );
       UPDATE notifbox_private.notifications SET source_assignment_id = 101, source_assignment_team_id = 1;
-      SET ROLE browser_client;
       UPDATE assignments SET progress_stage = 'concept' WHERE id = 101;
       UPDATE assignments SET progress_stage = 'drafts', status = 'ongoing' WHERE id = 101;
       UPDATE assignments SET progress_stage = 'grammar-check' WHERE id = 102;
       UPDATE assignments SET progress_stage = 'main-design', title = 'New design brief' WHERE id = 101;
-      RESET ROLE;
     `)
     const inbox = createInboxAdapter(query)
     const scope = { workspaceId: "intake/owner", recipientId: "owner" }
@@ -157,7 +174,7 @@ describe("private Notifbox PostgreSQL adapter", () => {
   })
 
   it("records one details alert per update and limits the historical data to the owner's teams", async () => {
-    await pg.exec(`
+    await trustedAssignmentMutation(`
       INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
       INSERT INTO assignments (id, team_id, status, title, category) VALUES
         (101, 1, 'ongoing', 'Original', 'writing'),
@@ -199,6 +216,25 @@ describe("private Notifbox PostgreSQL adapter", () => {
       has_function_privilege('browser_client', 'notifbox_private.publish_notification(text,text,text,text,text,text[],uuid)', 'EXECUTE') AS publish`)
     expect(rows[0]).toEqual({ schema: false, notifications: false, publish: false })
   })
+
+  it("denies direct browser assignment updates and forged team memberships", async () => {
+    await pg.exec(`
+      INSERT INTO team_memberships VALUES (1, 'owner');
+      INSERT INTO assignments (id, team_id, status) VALUES (101, 1, 'not-started');
+      SET ROLE browser_client;
+    `)
+    try {
+      await pg.exec("SELECT set_config('absoluterevision.assignment_mutation', 'on', FALSE)")
+      await expect(pg.exec("UPDATE assignments SET status = 'ongoing' WHERE id = 101"))
+        .rejects.toMatchObject({ code: "42501" })
+      await expect(pg.exec("INSERT INTO team_memberships VALUES (1, 'browser_client')"))
+        .rejects.toMatchObject({ code: "42501" })
+    } finally {
+      await pg.exec("RESET ROLE; RESET absoluterevision.assignment_mutation")
+    }
+    expect(await createInboxAdapter(query).getUnreadCount({ workspaceId: "intake/owner", recipientId: "owner" })).toBe(0)
+  })
+
 
   it("preserves the original message and audience when publication is retried", async () => {
     const server = createNotifboxServer({ adapter: createInboxAdapter(query) })
