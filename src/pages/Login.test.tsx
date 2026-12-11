@@ -1,3 +1,4 @@
+import { AuthApiError } from "@neondatabase/neon-js/auth"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -53,6 +54,31 @@ describe("email sign-in", () => {
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expected))
     expect(signIn).toHaveBeenCalledWith({ ...credentials, callbackURL: destination })
+    expect(assign).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled()
+  })
+
+  it.each([
+    {
+      detail: "an invalid credentials error",
+      error: new AuthApiError("Invalid login credentials", 401, "invalid_credentials"),
+      expected: "Invalid login credentials",
+    },
+    {
+      detail: "a server error",
+      error: new AuthApiError("Internal provider details", 503, "unexpected_failure"),
+      expected: "Something went wrong. Try again.",
+    },
+    {
+      detail: "a network error",
+      error: new TypeError("Failed to fetch"),
+      expected: "Something went wrong. Try again.",
+    },
+  ])("stays on the form when the Neon SDK throws $detail", async ({ error, expected }) => {
+    signIn.mockRejectedValue(error)
+    submitSignIn()
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expected))
     expect(assign).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled()
   })
