@@ -248,6 +248,10 @@ describe("client submissions on PostgreSQL", () => {
     expect(files.rows).toHaveLength(2)
     expect(files.rows.every((file) => file.category === "brief")).toBe(true)
     expect((await pg.query("SELECT * FROM assignment_activities")).rows).toHaveLength(1)
+    expect((await pg.query("SELECT title, body FROM notifbox_private.notifications WHERE type = 'assignment.created'")).rows)
+      .toEqual([{ title: "New assignment", body: "An assignment was added to your team." }])
+    expect((await pg.query("SELECT kind, recipient_user_id FROM assignment_email_private.deliveries")).rows)
+      .toEqual([{ kind: "assigned", recipient_user_id: "member" }])
     expect((await listClientSubmissions("admin", { search: "", status: "converted", cursor: null })).submissions[0].assignmentId).toBe(ids[0])
     await expect(authorizeSubmissionUpload(accessRequest(intake, 0))).rejects.toMatchObject({ statusCode: 403 })
   })
@@ -436,7 +440,8 @@ describe("client submissions on PostgreSQL", () => {
     } finally { database.query.mockImplementation(executePgQuery) }
 
     await expect(publishPendingSubmissionNotifications()).resolves.toEqual({ published: 0, failed: 0 })
-    expect(await createInboxAdapter().listInbox({ workspaceId: "intake/owner", recipientId: "owner" })).toHaveLength(0)
+    const inbox = await createInboxAdapter().listInbox({ workspaceId: "intake/owner", recipientId: "owner" })
+    expect(inbox.map((item) => item.type)).toEqual(["assignment.created"])
   })
 
   it("keeps the submissions queue unchanged when the real inbox receipt is marked read", async () => {

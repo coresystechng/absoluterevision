@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto"
 import { publishPendingAssignmentFileNotifications } from "../../server/api/assignment-file-notifications.js"
+import { drainAssignmentEmail } from "../../server/api/assignment-email.js"
 import { cleanupExpiredSubmissions } from "../../server/api/submission-retention.js"
 import { maintainSubmissionNotifications } from "../../server/api/submission-notifications.js"
 import { drainNotificationPush } from "../../server/api/notification-push.js"
@@ -32,9 +33,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       notifications.failed = 1
       console.error("submission_notification_maintenance_failed")
     }
-    const cleanup = await cleanupExpiredSubmissions()
+    const [cleanup, assignmentEmail] = await Promise.all([
+      cleanupExpiredSubmissions(),
+      drainAssignmentEmail(),
+    ])
     await drainNotificationPush({}, 8)
-    const result = { ...cleanup, notifications, assignmentFileNotifications }
-    sendJson(res, cleanup.failed || notifications.failed || assignmentFileNotifications.failed ? 503 : 200, result)
+    const result = { ...cleanup, notifications, assignmentFileNotifications, assignmentEmail }
+    sendJson(res, cleanup.failed || notifications.failed || assignmentFileNotifications.failed || assignmentEmail.failed ? 503 : 200, result)
   } catch (error) { handleApiError(res, error) }
 }

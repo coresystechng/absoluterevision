@@ -82,10 +82,12 @@ describe("Notifications", () => {
   })
 
   it.each([
+    ["created", "New assignment", "41", "An assignment was added to your team."],
     ["status-changed", "Assignment status changed", "42", "The status changed to Completed."],
     ["progress-changed", "Assignment progress changed", "43", "The progress changed to Review."],
     ["details-changed", "Assignment details changed", "44", "The due date changed."],
     ["file-uploaded", "Assignment file uploaded", "45", "A file was added to the assignment."],
+    ["reassigned", "Assignment reassigned", "46", "Updated: Assignee"],
   ])("opens the affected assignment after marking the %s notification read", async (change, title, assignmentId, body) => {
     const user = userEvent.setup()
     let resolveRead!: (changed: boolean) => void
@@ -93,7 +95,7 @@ describe("Notifications", () => {
     mocks.getInboxPage.mockResolvedValue({ items: [{
       ...item,
       id: "n2",
-      eventKey: `assignment.${change}:${assignmentId}:17`,
+      eventKey: `assignment.${change}:${assignmentId}:${change === "created" ? "created" : "17"}`,
       type: `assignment.${change}`,
       title,
       body,

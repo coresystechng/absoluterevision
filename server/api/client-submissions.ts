@@ -5,6 +5,7 @@ import type { ClientSubmission, ClientSubmissionsPage, SubmissionAssignmentInput
 import { getDocumentUploadSelectionError } from "../../shared/document-uploads.js"
 import { getAssignmentWorkflow, isAssignmentType } from "../../shared/assignment-workflows.js"
 import { initFilesDb, query } from "./db.js"
+import { authorizeAssignmentNotifications } from "./assignment-status-notifications.js"
 import { normalizeFileName } from "./files.js"
 import { HttpError, getHeader, type ApiRequest } from "./http.js"
 import type { DocumentUploadHeaders } from "./document-upload.js"
@@ -344,6 +345,8 @@ export async function convertClientSubmission(user: { id: string; email: string;
   const teams = await getSubmissionTeams(user.id, owner)
   const team = teams.find((item) => item.id === input.teamId)
   if (!team || !team.members.some((member) => member.userId === input.assigneeUserId)) throw new HttpError(403, "Select a team you administer and one of its members.")
+  const { initNotifboxDb } = await import("./notifications.js")
+  await initNotifboxDb()
   const stage = getAssignmentWorkflow(input.category)[0].value
   // One statement holds the submission lock and commits the assignment, attachments,
   // conversion marker, and activity together. Repeated clicks cannot duplicate work.
@@ -360,6 +363,7 @@ export async function convertClientSubmission(user: { id: string; email: string;
     AND EXISTS (SELECT 1 FROM teams t JOIN team_memberships tm ON tm.team_id = t.id
       WHERE t.id = $4 AND t.admin_user_id = $2 AND tm.user_id = $3 AND tm.role = 'admin')
     AND EXISTS (SELECT 1 FROM team_memberships WHERE team_id = $4 AND user_id = $5)
+    AND (${authorizeAssignmentNotifications("$3")})
     RETURNING id
   ), linked AS (
     UPDATE client_submissions s SET assignment_id = created.id, team_id = $4, converted_at = NOW()

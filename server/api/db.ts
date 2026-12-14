@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless"
 
+import { assignmentEmailSchema } from "./assignment-email-schema.js"
 import { assignmentFileOutboxSchema, publishPendingAssignmentFileNotifications } from "./assignment-file-notifications.js"
 import { migrateLegacySchema } from "./legacy-schema.js"
 
@@ -171,6 +172,7 @@ export function initFilesDb() {
       )
     `)
     await query(assignmentFileOutboxSchema)
+    await query(assignmentEmailSchema)
 
     await query("ALTER TABLE assignments ADD COLUMN IF NOT EXISTS due_time TIME")
     await query("ALTER TABLE assignments ADD COLUMN IF NOT EXISTS tracking_code TEXT")
@@ -482,6 +484,17 @@ export async function saveAssignmentFile(input: {
        JOIN public.assignments a ON a.id = saved.assignment_id
        JOIN public.team_memberships m ON m.team_id = a.team_id AND m.user_id = $11
        ON CONFLICT (file_id, assignment_id) DO NOTHING
+     ), queued_email AS (
+       INSERT INTO assignment_email_private.deliveries
+         (event_key, assignment_id, team_id, file_id, actor_user_id, recipient_user_id, kind)
+       SELECT 'assignment.brief:' || a.id || ':' || saved.id, a.id, a.team_id, saved.id,
+         saved.user_id, a.assignee_user_id, 'brief'
+       FROM saved
+       JOIN public.assignments a ON a.id = saved.assignment_id
+       JOIN public.team_memberships actor ON actor.team_id = a.team_id AND actor.user_id = saved.user_id AND actor.role = 'admin'
+       JOIN public.team_memberships recipient ON recipient.team_id = a.team_id AND recipient.user_id = a.assignee_user_id
+       WHERE saved.category = 'brief' AND saved.user_id <> a.assignee_user_id
+       ON CONFLICT (event_key, recipient_user_id) DO NOTHING
      ) SELECT * FROM saved`,
     [
       input.assignmentId,

@@ -1,6 +1,7 @@
 import type { AssignmentFile, AssignmentFileCategory } from "@/types"
 import { getNeonAuthClient } from "@/lib/auth"
 import { notificationsChangedEvent } from "@/api/notifications"
+import { requestNotificationPushFlush } from "@/api/notification-push"
 
 type DropboxStatus = {
   isConfigured: boolean
@@ -81,7 +82,10 @@ export async function uploadAssignmentFile(
   const file = input.file.size <= uploadChunkBytes
     ? await uploadSmallAssignmentFile(userId, input)
     : await uploadChunkedAssignmentFile(userId, input)
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(notificationsChangedEvent))
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(notificationsChangedEvent))
+    if (input.category === "brief") requestNotificationPushFlush(input.assignmentId)
+  }
   return file
 }
 

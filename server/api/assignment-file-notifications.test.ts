@@ -92,6 +92,16 @@ describe("assignment upload notifications", () => {
     expect(await inbox.getUnreadCount(scope)).toBe(0)
   })
 
+  it("queues one assignee email per brief upload and skips other file categories", async () => {
+    await pg.exec("UPDATE assignments SET assignee_user_id = 'owner' WHERE id = 1")
+    const brief = { ...upload, providerFileId: "id:new-brief", category: "brief" as const }
+    const file = await saveAssignmentFile(brief)
+    await saveAssignmentFile(brief)
+    await saveAssignmentFile(upload)
+    expect((await pg.query("SELECT file_id, kind, recipient_user_id FROM assignment_email_private.deliveries")).rows)
+      .toEqual([{ file_id: file.id, kind: "brief", recipient_user_id: "owner" }])
+  })
+
   it("keeps the attachment and retries durable publication after a Notifbox outage", async () => {
     const countOutbox = async () => (await pg.query("SELECT file_id FROM assignment_file_private.notification_outbox")).rows.length
     await pg.exec(`ALTER TABLE notifbox_private.notifications ADD CONSTRAINT test_reject_file_event

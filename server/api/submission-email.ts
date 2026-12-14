@@ -1,18 +1,18 @@
 import { enforceVerificationLimit, verificationDigest } from "./submission-verification.js"
 import { randomBytes, randomInt, randomUUID, timingSafeEqual, createHash } from "node:crypto"
-import nodemailer from "nodemailer"
+import { createGmailTransport, gmailSmtpConfiguration } from "./gmail-smtp.js"
 import { initClientSubmissionsDb } from "./client-submissions.js"
 import { query } from "./db.js"
 import { getHeader, HttpError, type ApiRequest } from "./http.js"
 
 function emailConfiguration() {
-  const password = process.env.GMAIL_SMTP_APP_PASSWORD?.replace(/\s/g, "")
-  const email = process.env.GMAIL_SMTP_USER?.trim() || "coresystechng@gmail.com"
-  if (!password || password === "[SENSITIVE]" || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+  const config = gmailSmtpConfiguration()
+  if (!config) {
+    const password = process.env.GMAIL_SMTP_APP_PASSWORD?.replace(/\s/g, "")
     console.error("submission_email_configuration_invalid", { passwordConfigured: !!password && password !== "[SENSITIVE]" })
     throw new HttpError(503, "Email verification is temporarily unavailable. Please contact support.")
   }
-  return { password, email, from: `Absolute Revision <${email}>` }
+  return config
 }
 
 function normalizeEmail(value: unknown) {
@@ -23,7 +23,8 @@ function normalizeEmail(value: unknown) {
 
 export async function sendSubmissionEmailCode(req: ApiRequest, value: unknown) {
   const email = normalizeEmail(value)
-  const { password, email: sender, from } = emailConfiguration()
+  const config = emailConfiguration()
+  const { email: sender, from } = config
   await initClientSubmissionsDb()
   const ip = process.env.VERCEL
     ? getHeader(req.headers, "x-vercel-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
@@ -39,13 +40,9 @@ export async function sendSubmissionEmailCode(req: ApiRequest, value: unknown) {
   await query(`INSERT INTO submission_email_verifications (id, email, code_hash, expires_at)
     VALUES ($1, $2, $3, NOW() + INTERVAL '10 minutes')`, [id, email, verificationDigest(`code:${id}:${code}`)])
   try {
-    const transport = nodemailer.createTransport({
-      host: "smtp.gmail.com", port: 465, secure: true,
-      auth: { user: sender, pass: password },
-      connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
-    })
+    const transport = createGmailTransport(config)
     const result = await transport.sendMail({
-      from, to: [email], replyTo: sender,
+      from: `${from.name} <${from.address}>`, to: [email], replyTo: sender,
       subject: "Verify your email for Absolute Revision",
       text: `Your verification code is ${code}.\n\nEnter this code on the Absolute Revision upload page. It expires in 10 minutes. You do not need to create an account.\n\nIf you did not request this code, ignore this email. Never share it with anyone.`,
       html: `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.6;max-width:560px;margin:auto;padding:24px"><h1 style="font-size:24px">Verify your email</h1><p>Enter this code on the Absolute Revision upload page:</p><p style="font-size:32px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code expires in 10 minutes. No account or password is required.</p><p>If you did not request this code, ignore this email. Never share it with anyone.</p></div>`,

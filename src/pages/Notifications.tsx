@@ -24,6 +24,8 @@ function notificationLink(item: NotificationItem) {
     item.type !== "assignment.status-changed" &&
     item.type !== "assignment.progress-changed" &&
     item.type !== "assignment.details-changed" &&
+    item.type !== "assignment.created" &&
+    item.type !== "assignment.reassigned" &&
     item.type !== "assignment.file-uploaded"
   ) return null
 

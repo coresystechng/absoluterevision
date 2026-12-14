@@ -1,5 +1,6 @@
 import { createPushDispatcher, createPushHandler, createWebPushSender } from "@clnsdzy/notifbox/push-server"
 
+import { drainAssignmentEmail } from "./assignment-email.js"
 import { query as defaultQuery } from "./db.js"
 import { getHeader, getRequestOrigin, HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
 import { initNotifboxDb, visibleNotification } from "./notifications.js"
@@ -81,6 +82,16 @@ export async function handlePushPreference(req: ApiRequest, res: ApiResponse, ow
 
 type PushScope = { assignmentId?: number; actorId?: string; submissionId?: string }
 
+const pushCopy = new Map([
+  ["assignment.created", ["New assignment", "An assignment was added to your team."]],
+  ["assignment.reassigned", ["Assignment reassigned", "An assignment was reassigned on your team."]],
+  ["assignment.status-changed", ["Assignment status changed", "An assignment moved to a different status."]],
+  ["assignment.progress-changed", ["Assignment progress updated", "An assignment moved to a different stage."]],
+  ["assignment.details-changed", ["Assignment details updated", "Details on an assignment were updated."]],
+  ["assignment.file-uploaded", ["Assignment file uploaded", "A file was added to an assignment."]],
+  ["submission.ready", ["New client submission", "A submission is ready for review."]],
+])
+
 export function createPushDrain(config: PushConfig, owner: string, scope: PushScope = {}, query = defaultQuery) {
   const workspace = `intake/${owner}`
   return createPushDispatcher({
@@ -97,8 +108,8 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
     adapter: {
       async claimPush() {
         const [row] = await query<{ id: string; leaseToken: string; attempt: number; notificationId: string;
-          assignmentId: number | null; submissionId: string | null; endpoint: string; p256dh: string; auth: string }>(`WITH candidate AS (
-          SELECT d.id, n.source_assignment_id, n.source_submission_id FROM notifbox_private.push_deliveries d
+          type: string; assignmentId: number | null; submissionId: string | null; endpoint: string; p256dh: string; auth: string }>(`WITH candidate AS (
+          SELECT d.id, n.type, n.source_assignment_id, n.source_submission_id FROM notifbox_private.push_deliveries d
           JOIN notifbox_private.push_devices device ON device.id = d.device_id
           JOIN notifbox_private.notifications n ON n.workspace_id = d.workspace_id AND n.id = d.notification_id
           WHERE d.workspace_id = $1 AND d.recipient_id = $2 AND device.origin = $3 AND device.vapid_public_key = $4
@@ -116,19 +127,19 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
         FROM candidate, notifbox_private.push_devices device
         WHERE d.id = candidate.id AND d.device_id = device.id
         RETURNING d.id, d.lease_token AS "leaseToken", d.attempts AS attempt, d.notification_id AS "notificationId",
-          candidate.source_assignment_id AS "assignmentId", candidate.source_submission_id AS "submissionId",
+          candidate.type, candidate.source_assignment_id AS "assignmentId", candidate.source_submission_id AS "submissionId",
           device.endpoint, device.p256dh, device.auth`,
         [workspace, owner, config.origin, config.publicKey, scope.assignmentId ?? null, scope.actorId ?? null, scope.submissionId ?? null])
         if (!row) return null
         const path = row.assignmentId && Number.isSafeInteger(row.assignmentId) && row.assignmentId > 0
           ? `/assignments/${row.assignmentId}`
           : row.submissionId ? "/client-submissions" : "/notifications"
+        const [title, body] = pushCopy.get(row.type) ?? ["Absolute Revision", "You have a new notification."]
         return {
           id: row.id, leaseToken: row.leaseToken, notificationId: row.notificationId, attempt: row.attempt,
           workspaceId: workspace, recipientId: owner,
           subscription: { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-          payload: { notifbox: 1, id: row.notificationId, title: "Absolute Revision",
-            body: "You have a new notification.", path },
+          payload: { notifbox: 1, id: row.notificationId, title, body, path },
         }
       },
       async isPushClaimActive({ id, leaseToken }) {
@@ -163,16 +174,21 @@ export async function drainNotificationPush(scope: PushScope = {}, limit = 4) {
   }
 }
 
-export async function handlePushFlush(req: ApiRequest, res: ApiResponse, actorId: string, owner: string) {
+export async function handlePushFlush(req: ApiRequest, res: ApiResponse, actorId: string, owner?: string) {
   requireMethod(req, "POST")
   res.setHeader("Cache-Control", "private, no-store")
-  const config = pushConfig()
-  if (config?.origin === getRequestOrigin(req) && getHeader(req.headers, "origin") === config.origin) {
+  const origin = getRequestOrigin(req)
+  if (getHeader(req.headers, "origin") === origin) {
+    const pushEnabled = pushConfig()?.origin === origin
     const { assignmentId } = await readJsonBody(req)
     if (typeof assignmentId === "number" && Number.isSafeInteger(assignmentId) && assignmentId > 0 && assignmentId <= 2147483647) {
-      await drainNotificationPush({ assignmentId, actorId })
+      const scope = { assignmentId, actorId }
+      await Promise.all([
+        drainAssignmentEmail(scope),
+        pushEnabled ? drainNotificationPush(scope) : undefined,
+      ])
     } else if (actorId === owner && assignmentId == null) {
-      await drainNotificationPush()
+      if (pushEnabled) await drainNotificationPush()
     } else {
       throw new HttpError(400, "Choose an assignment to refresh.")
     }

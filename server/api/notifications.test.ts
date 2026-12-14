@@ -11,6 +11,7 @@ import {
 } from "./notifications.js"
 import type { ApiRequest } from "./http.js"
 import { createPushDrain } from "./notification-push.js"
+import { assignmentEmailSchema } from "./assignment-email-schema.js"
 
 let pg: PGlite
 const query = async <T>(sql: string, params: readonly unknown[] = []) =>
@@ -47,6 +48,7 @@ beforeAll(async () => {
       status TEXT NOT NULL, PRIMARY KEY (submission_id, file_index)
     );
   `)
+  await pg.exec(assignmentEmailSchema)
   await initializeNotifboxSchema(query, "browser_client", "owner")
 }, 60_000)
 
@@ -97,8 +99,8 @@ describe("private Notifbox PostgreSQL adapter", () => {
     await expect(dispatch()).resolves.toMatchObject({ claimed: 0 })
     expect(send).toHaveBeenCalledTimes(2)
     expect(send).toHaveBeenCalledWith({ endpoint, keys: { p256dh, auth } }, {
-      notifbox: 1, id: expect.any(String), title: "Absolute Revision",
-      body: "You have a new notification.", path: "/assignments/101",
+      notifbox: 1, id: expect.any(String), title: "Assignment status changed",
+      body: "An assignment moved to a different status.", path: "/assignments/101",
     })
 
     await pg.exec(`
@@ -110,6 +112,22 @@ describe("private Notifbox PostgreSQL adapter", () => {
     send.mockResolvedValue({ status: 201, headers: new Headers() })
     await expect(createPushDrain(config, "owner", {}, query).dispatch({ limit: 2 })).resolves.toMatchObject({ sent: 2 })
     expect(send.mock.calls.slice(2).map(([, payload]) => payload.path)).toEqual(["/client-submissions", "/notifications"])
+    expect(send.mock.calls.slice(2).map(([, payload]) => [payload.title, payload.body])).toEqual([
+      ["New client submission", "A submission is ready for review."],
+      ["Absolute Revision", "You have a new notification."],
+    ])
+
+    await trustedAssignmentMutation(`
+      SELECT set_config('absoluterevision.assignment_actor', 'owner', TRUE);
+      INSERT INTO assignments (id, team_id, user_id, assignee_user_id, status, title, notes, due_date)
+      VALUES (103, 1, 'owner', 'owner', 'not-started', 'Private assignment', 'Private brief', '2027-02-03');
+    `)
+    await expect(createPushDrain(config, "owner", {}, query).dispatch({ limit: 1 })).resolves.toMatchObject({ sent: 1 })
+    expect(send).toHaveBeenLastCalledWith(expect.anything(), {
+      notifbox: 1, id: expect.any(String), title: "New assignment",
+      body: "An assignment was added to your team.", path: "/assignments/103",
+    })
+    expect(await query("SELECT id FROM assignment_email_private.deliveries WHERE assignment_id = 103")).toEqual([])
   })
 
   it("records only owner-visible status transitions from assignment writes", async () => {
@@ -201,9 +219,9 @@ describe("private Notifbox PostgreSQL adapter", () => {
         body: "Status: Ongoing → Completed\nProgress: AI Draft → Final Review\nDeadline: 2026-12-18 13:45 → 2026-12-18 16:30",
       },
       {
-        type: "assignment.details-changed", title: "Revised",
+        type: "assignment.reassigned", title: "Revised",
         body: "Title: Original → Revised\nDeadline: No deadline → 2026-12-18 13:45\nUpdated: Assignee, Type, Priority, Notes",
-        eventKey: expect.stringMatching(/^assignment\.details-changed:101:/),
+        eventKey: expect.stringMatching(/^assignment\.reassigned:101:/),
       },
     ])
     expect(await inbox.getUnreadCount(scope)).toBe(3)

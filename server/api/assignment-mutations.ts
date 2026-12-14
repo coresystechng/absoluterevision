@@ -1,4 +1,5 @@
 import { assignmentWorkflows, isAssignmentType } from "../../shared/assignment-workflows.js"
+import { authorizeAssignmentNotifications } from "./assignment-status-notifications.js"
 import { initFilesDb, query } from "./db.js"
 import { getHeader, getRequestOrigin, HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
 import { initNotifboxDb } from "./notifications.js"
@@ -65,7 +66,7 @@ const lockDestination = `SELECT actor.team_id
   WHERE actor.team_id = $2 AND actor.user_id = $1 AND actor.role = 'admin'
   FOR SHARE OF actor, assignee`
 
-const authorizeNotification = "set_config('absoluterevision.assignment_mutation', 'on', TRUE)"
+const authorizeNotification = authorizeAssignmentNotifications("$1")
 
 async function editAssignment(userId: string, id: number, values: unknown[]) {
   return query<{ id: number }>(`WITH current_assignment AS MATERIALIZED (${lockAssignment("$13")}),
@@ -77,7 +78,7 @@ async function editAssignment(userId: string, id: number, values: unknown[]) {
     UPDATE public.assignments a SET team_id = $2, assignee_user_id = $3, title = $4, category = $5,
       priority = $6, status = $7, progress_stage = $8, due_date = $9, due_time = $10,
       progress = $11, notes = $12, updated_at = now()
-    FROM authorized WHERE a.id = authorized.id AND authorized.notification_permission = 'on'
+    FROM authorized WHERE a.id = authorized.id AND authorized.notification_permission
     RETURNING a.id`, [userId, ...values, id])
 }
 
@@ -86,7 +87,8 @@ async function createAssignment(userId: string, values: unknown[]) {
     INSERT INTO public.assignments (user_id, team_id, assignee_user_id, title, category, priority,
       status, progress_stage, due_date, due_time, progress, notes)
     SELECT $1, destination.team_id, $3, $4, $5, $6, $7, $8, $9::date, $10::time, $11::int, $12
-    FROM destination RETURNING id`, [userId, ...values])
+    FROM destination WHERE ${authorizeNotification}
+    RETURNING id`, [userId, ...values])
 }
 
 async function updateWorkflow(userId: string, id: number, mode: string, values: Record<string, unknown>) {
@@ -109,7 +111,7 @@ async function updateWorkflow(userId: string, id: number, mode: string, values: 
     UPDATE public.assignments a SET status = $3, progress_stage = authorized.stage,
       progress = CASE $3 WHEN 'not-started' THEN 0 WHEN 'completed' THEN 100 ELSE authorized.stage_progress END,
       updated_at = now()
-    FROM authorized WHERE a.id = authorized.id AND authorized.notification_permission = 'on'
+    FROM authorized WHERE a.id = authorized.id AND authorized.notification_permission
     RETURNING a.id`, [userId, id, status, mode, progressStage, workflows])
 }
 
@@ -148,8 +150,7 @@ export async function handleAssignmentMutation(req: ApiRequest, res: ApiResponse
     throw new HttpError(400, "Choose a valid assignment update.")
   }
 
-  await initFilesDb()
-  if (mode !== "create" && process.env.DROPBOX_OWNER_USER_ID?.trim()) await initNotifboxDb()
+  await initNotifboxDb()
   const input = values as Record<string, unknown>
   const rows = mode === "create" ? await createAssignment(userId, detailValues(input))
     : mode === "edit" ? await editAssignment(userId, id as number, detailValues(input))

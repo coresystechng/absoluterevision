@@ -1,4 +1,4 @@
-import { bearerFetch, notificationsOwnerUserId } from "@/api/notifications"
+import { bearerFetch } from "@/api/notifications"
 
 type PushSettings = {
   manager: PushManager
@@ -85,10 +85,10 @@ export async function disconnectNotificationPush() {
 }
 
 export function requestNotificationPushFlush(assignmentId: number) {
-  if (!notificationsOwnerUserId()) return
   void bearerFetch("/api/notifications?view=push-flush", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ assignmentId }),
+    keepalive: true,
   }).catch(() => undefined)
 }

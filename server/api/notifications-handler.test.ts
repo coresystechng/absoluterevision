@@ -6,6 +6,8 @@ import { initFilesDb } from "./db.js"
 
 const auth = vi.hoisted(() => ({ requireVerifiedUser: vi.fn() }))
 vi.mock("./session.js", () => auth)
+const smtp = vi.hoisted(() => ({ sendMail: vi.fn() }))
+vi.mock("nodemailer", () => ({ default: { createTransport: () => smtp } }))
 
 const database = vi.hoisted(() => {
   process.env.NEON_DATABASE_URL = "postgres://postgres:local@localhost/test"
@@ -86,11 +88,85 @@ describe("deployed /api/notifications alias", () => {
     expect((await pg.query("SELECT user_id, assignee_user_id, title, progress, progress_stage FROM assignments WHERE id = $1", [id])).rows)
       .toEqual([{ user_id: "admin", assignee_user_id: "owner", title: "Revised", progress: 100, progress_stage: "final-review" }])
     expect((await pg.query("SELECT type FROM notifbox_private.notifications ORDER BY sequence_id")).rows)
-      .toEqual([{ type: "assignment.details-changed" }, { type: "assignment.progress-changed" }, { type: "assignment.status-changed" }])
+      .toEqual([{ type: "assignment.created" }, { type: "assignment.reassigned" },
+        { type: "assignment.progress-changed" }, { type: "assignment.status-changed" }])
+    expect((await pg.query(`SELECT kind, recipient_user_id FROM assignment_email_private.deliveries
+      WHERE assignment_id = $1 ORDER BY created_at`, [id])).rows).toEqual([
+      { kind: "assigned", recipient_user_id: "member" },
+      { kind: "reassigned", recipient_user_id: "owner" },
+      { kind: "completed", recipient_user_id: "owner" },
+    ])
     expect(await submit("member", { id, mode: "delete" })).toEqual({ id: null })
     expect(await submit("admin", { mode: "delete-all", teamId: 102 })).toEqual({ id: null })
     expect(await submit("admin", { id, mode: "delete" })).toEqual({ id })
     await pg.exec("TRUNCATE notifbox_private.notifications CASCADE")
+  })
+
+  it("sends private Gmail alerts after authorized saves and retries only for the current assignee", async () => {
+    await initFilesDb()
+    vi.stubEnv("ASSIGNMENT_EMAIL_ORIGIN", "https://example.test")
+    vi.stubEnv("GMAIL_SMTP_APP_PASSWORD", "test-app-password")
+    vi.stubEnv("VERCEL_ENV", undefined)
+    smtp.sendMail.mockReset()
+      .mockRejectedValueOnce(Object.assign(new Error("private SMTP reply"), { responseCode: 451 }))
+      .mockResolvedValue({ accepted: ["email-editor@example.test"] })
+    await pg.exec(`
+      INSERT INTO users (id, email) VALUES ('email-admin', 'email-admin@example.test'),
+        ('email-editor', 'email-editor@example.test'), ('email-next', 'email-next@example.test');
+      INSERT INTO teams (id, name, admin_user_id) VALUES (201, 'Email pilot', 'email-admin');
+      INSERT INTO team_memberships (team_id, user_id, role) VALUES
+        (201, 'email-admin', 'admin'), (201, 'email-editor', 'member'), (201, 'email-next', 'member');
+    `)
+    const req = notificationRequest()
+    const post = async (view: string, body: object, userId = "email-admin", origin = "https://example.test") => {
+      auth.requireVerifiedUser.mockResolvedValueOnce({ id: userId })
+      const res = response()
+      await handler({ ...req, method: "POST", headers: { ...req.headers, origin, "x-forwarded-proto": "https" },
+        query: { ...req.query, view }, body } as never, res as never)
+      expect(res.status).toHaveBeenCalledWith(200)
+      return res.json.mock.calls[0]?.[0]
+    }
+    const values = { teamId: 201, assigneeUserId: "email-editor", title: "Confidential manuscript",
+      category: "Assignment", priority: "medium", status: "ongoing", progressStage: "humaned",
+      dueDate: null, dueTime: null, notes: "Private instructions" }
+    const { id } = await post("assignment-update", { mode: "create", values })
+    expect(smtp.sendMail).not.toHaveBeenCalled()
+
+    await post("push-flush", { assignmentId: id }, "email-editor")
+    await post("push-flush", { assignmentId: id }, "email-admin", "https://other.example.test")
+    expect(smtp.sendMail).not.toHaveBeenCalled()
+
+    await post("push-flush", { assignmentId: id })
+    expect(smtp.sendMail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: { name: "", address: "email-editor@example.test" },
+      subject: "New assignment",
+      text: expect.stringContaining(`https://example.test/assignments/${id}`),
+    }))
+    expect(JSON.stringify(smtp.sendMail.mock.calls)).not.toMatch(/Confidential manuscript|Private instructions/)
+    const dueNow = () => pg.query(`UPDATE assignment_email_private.deliveries SET due_at = now()
+      WHERE assignment_id = $1 AND outcome IS NULL`, [id])
+    await dueNow()
+    await Promise.all([post("push-flush", { assignmentId: id }), post("push-flush", { assignmentId: id })])
+    expect(smtp.sendMail.mock.calls).toHaveLength(2)
+    expect(smtp.sendMail.mock.calls[1][0].messageId).toBe(smtp.sendMail.mock.calls[0][0].messageId)
+
+    const changed = { ...values, priority: "high", dueDate: "2027-02-03", notes: "Revised private instructions" }
+    await post("assignment-update", { id, mode: "edit", values: changed })
+    await post("assignment-update", { id, mode: "edit", values: changed })
+    await post("assignment-update", { id, mode: "edit", values: { ...changed, assigneeUserId: "email-next" } })
+    await post("push-flush", { assignmentId: id })
+    expect(smtp.sendMail.mock.calls).toHaveLength(3)
+    expect(smtp.sendMail).toHaveBeenLastCalledWith(expect.objectContaining({
+      to: { name: "", address: "email-next@example.test" },
+      subject: "Assignment reassigned to you",
+    }))
+    expect((await pg.query(`SELECT kind, outcome FROM assignment_email_private.deliveries
+      WHERE assignment_id = $1 ORDER BY created_at`, [id])).rows).toEqual([
+      { kind: "assigned", outcome: "sent" },
+      { kind: "updated", outcome: "skipped" },
+      { kind: "reassigned", outcome: "sent" },
+    ])
+    await pg.query("DELETE FROM assignments WHERE id = $1", [id])
   })
 
   it("denies missing owner configuration before authentication or database access", async () => {

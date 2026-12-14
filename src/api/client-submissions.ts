@@ -1,4 +1,6 @@
 import { getNeonAuthClient } from "@/lib/auth"
+import { requestNotificationPushFlush } from "@/api/notification-push"
+import { notificationsChangedEvent } from "@/api/notifications"
 import type { ClientSubmissionsPage, SubmissionAssignmentInput } from "../../shared/client-submissions"
 
 export class ClientSubmissionsError extends Error {
@@ -45,8 +47,13 @@ export async function readClientSubmissionFile(submissionId: string, fileIndex: 
   return response.arrayBuffer()
 }
 
-export function convertClientSubmission(input: SubmissionAssignmentInput) {
-  return request<{ assignmentId: number }>("/api/client-submissions", { method: "POST", body: JSON.stringify(input) })
+export async function convertClientSubmission(input: SubmissionAssignmentInput) {
+  const result = await request<{ assignmentId: number }>("/api/client-submissions", { method: "POST", body: JSON.stringify(input) })
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(notificationsChangedEvent))
+    requestNotificationPushFlush(result.assignmentId)
+  }
+  return result
 }
 
 

@@ -498,6 +498,7 @@ export async function create(userId: string, input: AssignmentInput, actorName?:
 
     const id = await writeAssignment({ mode: "create", values: { ...data, teamId, assigneeUserId } })
     if (id === null) throw new Error("Assignment could not be created.")
+    refreshNotifications(id)
     const assignment = await getById(userId, id)
     if (!assignment) {
       throw new Error("Assignment could not be loaded.")

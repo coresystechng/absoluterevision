@@ -291,6 +291,11 @@ The app refuses new intakes until the email proof is valid. Configure and test S
 
 The public intake and email-verification URLs are rewritten to the client-submissions function, which dispatches only these two allowlisted public handlers. Inbox, download, conversion, cron, and assignment endpoints retain their authorization checks. This keeps the deployment at the Hobby plan limit of 12 serverless functions. Local Vite routing uses the same aliases.
 
+### Team assignment email
+
+Assignment email uses the same server-side Gmail SMTP credentials as client verification. In Vercel Production it uses `WEB_PUSH_ORIGIN` for links unless `ASSIGNMENT_EMAIL_ORIGIN` is set. Set `ASSIGNMENT_EMAIL_ORIGIN` to the canonical HTTPS app origin if you use a different domain or run without browser push. Vercel Preview does not send assignment email. For a live test in a separate environment, set the HTTPS origin explicitly and use a team with an inbox you control.
+
+The current assignee receives an email for a handoff, a deadline, priority or instructions edit, a brief upload, completion, or reopening by another team member. Emails contain an event summary and a sign-in link. The app attempts delivery after the save. The protected daily retention job retries queued mail if the first attempt fails or the browser closes. It reports sent, skipped, failed, and retry counts as `assignmentEmail`.
 
 ### Dropbox access-token reuse
 

@@ -93,7 +93,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
   await query(`DO $migration$ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('absoluterevision:notifbox-schema'));
     IF to_regclass('notifbox_private.schema_versions') IS NOT NULL THEN
-      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 2 AND browser_role = ${roleName}) THEN
+      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 3 AND browser_role = ${roleName}) THEN
         RETURN;
       END IF;
     END IF;
@@ -210,7 +210,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
       REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.users FROM PUBLIC, ${role};
     END IF;
     INSERT INTO notifbox_private.schema_versions(version, browser_role)
-    VALUES (2, ${roleName}) ON CONFLICT DO NOTHING;
+    VALUES (3, ${roleName}) ON CONFLICT DO NOTHING;
     REVOKE ALL ON SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL TABLES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
@@ -219,6 +219,8 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     REVOKE ALL ON FUNCTION notifbox_private.record_assignment_status_change() FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.record_assignment_file_upload(INTEGER, INTEGER) FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.enqueue_browser_push() FROM PUBLIC, ${role};
+    REVOKE ALL ON SCHEMA assignment_email_private FROM PUBLIC, ${role};
+    REVOKE ALL ON assignment_email_private.deliveries FROM PUBLIC, ${role};
   END $migration$`)
   const access = await query<{ unsafe: boolean }>(`SELECT
     EXISTS (
@@ -237,6 +239,8 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     has_function_privilege($1, 'notifbox_private.record_assignment_file_upload(integer,integer)', 'EXECUTE') OR
     has_function_privilege($1, 'notifbox_private.enqueue_browser_push()', 'EXECUTE') OR
     has_table_privilege($1, 'notifbox_private.push_devices', 'SELECT, INSERT, UPDATE, DELETE') OR
+    has_schema_privilege($1, 'assignment_email_private', 'USAGE') OR
+    has_table_privilege($1, 'assignment_email_private.deliveries', 'SELECT, INSERT, UPDATE, DELETE') OR
     has_table_privilege($1, 'notifbox_private.push_deliveries', 'SELECT, INSERT, UPDATE, DELETE') AS unsafe`, [browserRole])
   if (!access[0] || access[0].unsafe) throw new HttpError(503, "Remove browser access to the private notification store.")
   if (ownerUserId) {
@@ -394,13 +398,14 @@ export async function handleNotificationsRequest(req: ApiRequest, res: ApiRespon
     await handleAssignmentMutation(req, res, user.id)
     return
   }
-  const ownerUserId = configuredOwnerUserId()
-  const user = await requireVerifiedUser(req)
   if (view === "push-flush") {
+    const user = await requireVerifiedUser(req)
     const { handlePushFlush } = await import("./notification-push.js")
-    await handlePushFlush(req, res, user.id, ownerUserId)
+    await handlePushFlush(req, res, user.id, process.env.DROPBOX_OWNER_USER_ID?.trim())
     return
   }
+  const ownerUserId = configuredOwnerUserId()
+  const user = await requireVerifiedUser(req)
   if (user.id !== ownerUserId) throw new HttpError(403, "This notification inbox is not available for your account.")
   if (view === "push-config" || view === "push-subscription") {
     const { handlePushPreference } = await import("./notification-push.js")
