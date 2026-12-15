@@ -46,7 +46,7 @@ export class ReminderClock {
     const url = new URL("/api/cron/submission-retention?task=deadline-reminders", origin)
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${this.env.DEADLINE_REMINDER_SECRET}` },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(55_000),
     })
     if (!response.ok) return new Response(null, { status: response.status })

@@ -29,7 +29,7 @@ it("keeps idle ticks off Neon and refreshes after an authenticated wake-up", asy
   await worker.scheduled(null, env)
   expect(abrev).toHaveBeenCalledExactlyOnceWith(
     new URL("https://app.example.test/api/cron/submission-retention?task=deadline-reminders"),
-    expect.objectContaining({ headers: { Authorization: "Bearer test-reminders-secret" } }),
+    expect.objectContaining({ headers: { Authorization: "Bearer test-reminders-secret" }, redirect: "manual" }),
   )
 
   expect((await worker.fetch(new Request(url, {
