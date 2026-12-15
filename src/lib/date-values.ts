@@ -1,3 +1,5 @@
+import { format } from "date-fns"
+
 type DbDateValue = Date | string | null | undefined
 
 export function toDateInputValue(value: DbDateValue) {
@@ -6,7 +8,8 @@ export function toDateInputValue(value: DbDateValue) {
   }
 
   if (value instanceof Date) {
-    return value.toISOString().slice(0, 10)
+    // The PostgreSQL DATE parser represents a calendar date at local midnight.
+    return format(value, "yyyy-MM-dd")
   }
 
   return String(value).split("T")[0] ?? String(value)

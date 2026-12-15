@@ -98,6 +98,17 @@ describe("assignment access control", () => {
     expect(assignment?.currentUserRole).toBe("member")
   })
 
+  it("preserves a saved calendar date when the driver parses it at local midnight", async () => {
+    dbMocks.query.mockResolvedValueOnce([
+      assignmentRow({ due_date: new Date(2026, 11, 15), due_time: "12:17:00" }),
+    ])
+
+    await expect(getById("admin-user", 42)).resolves.toMatchObject({
+      dueDate: "2026-12-15",
+      dueTime: "12:17",
+    })
+  })
+
   it("blocks a non-admin status update before issuing UPDATE", async () => {
     dbMocks.query.mockResolvedValueOnce([])
 
