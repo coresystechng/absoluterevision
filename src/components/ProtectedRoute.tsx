@@ -1,7 +1,6 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react"
 import { Navigate, useLocation } from "react-router-dom"
 import { disconnectNotificationPush } from "@/api/notification-push"
-import { canUseNotifications } from "@/api/notifications"
 import { RoutePending } from "@/components/RoutePending"
 import { getNeonAuthClient, isNeonAuthConfigured } from "@/lib/auth"
 import type { AuthUser } from "@/types"
@@ -35,7 +34,7 @@ function ProtectedWithAuth({ children }: ProtectedProps) {
     const token = setWorkspaceSignOutPending(true, authUser.id)
     disposeWorkspace(getWorkspaceGeneration())
     try {
-      if (canUseNotifications(authUser.id)) await disconnectNotificationPush().catch(() => undefined)
+      await disconnectNotificationPush().catch(() => undefined)
       if (!isWorkspaceSignOutCurrent(token)) return
       const result = await authClient.signOut()
       if (!isWorkspaceSignOutCurrent(token)) return

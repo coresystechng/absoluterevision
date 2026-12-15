@@ -1,6 +1,7 @@
 import { createPushDispatcher, createPushHandler, createWebPushSender } from "@clnsdzy/notifbox/push-server"
 
 import { drainAssignmentEmail } from "./assignment-email.js"
+import { assignmentHandoffBody, assignmentHandoffTitle, assignmentHandoffType, visibleAssignmentNotification } from "./assignment-status-notifications.js"
 import { query as defaultQuery } from "./db.js"
 import { getHeader, getRequestOrigin, HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
 import { initNotifboxDb, visibleNotification } from "./notifications.js"
@@ -29,7 +30,7 @@ function pushConfig() {
 
 type PushConfig = NonNullable<ReturnType<typeof pushConfig>>
 
-export async function handlePushPreference(req: ApiRequest, res: ApiResponse, owner: string, view: string) {
+export async function handlePushPreference(req: ApiRequest, res: ApiResponse, userId: string, view: string) {
   res.setHeader("Cache-Control", "private, no-store")
   const config = pushConfig()
   const requestOrigin = getRequestOrigin(req)
@@ -47,9 +48,9 @@ export async function handlePushPreference(req: ApiRequest, res: ApiResponse, ow
   if (!action) throw new HttpError(400, "Choose a valid device action.")
   if (action === "register" && !enabled) throw new HttpError(503, "Browser push is unavailable on this site.")
   await initNotifboxDb()
-  const workspace = `intake/${owner}`
+  const workspace = `intake/${userId}`
   const handle = createPushHandler({
-    resolveScope: () => ({ workspaceId: workspace, recipientId: owner }),
+    resolveScope: () => ({ workspaceId: workspace, recipientId: userId }),
     adapter: {
       async getPushEnabled() { return enabled },
       async setPushEnabled() { return false },
@@ -61,13 +62,13 @@ export async function handlePushPreference(req: ApiRequest, res: ApiResponse, ow
           ON CONFLICT (origin, vapid_public_key, endpoint) DO UPDATE
           SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth
           WHERE push_devices.workspace_id = EXCLUDED.workspace_id AND push_devices.recipient_id = EXCLUDED.recipient_id
-          RETURNING id`, [workspace, owner, config.origin, config.publicKey, subscription.endpoint, subscription.keys.p256dh, subscription.keys.auth])
+          RETURNING id`, [workspace, userId, config.origin, config.publicKey, subscription.endpoint, subscription.keys.p256dh, subscription.keys.auth])
         return rows.length === 1
       },
       async removePushDevice({ endpoint }) {
         await defaultQuery(`DELETE FROM notifbox_private.push_devices
           WHERE workspace_id = $1 AND recipient_id = $2 AND origin = $3 AND endpoint = $4`,
-        [workspace, owner, requestOrigin, endpoint])
+        [workspace, userId, requestOrigin, endpoint])
         return true
       },
     },
@@ -83,6 +84,7 @@ export async function handlePushPreference(req: ApiRequest, res: ApiResponse, ow
 type PushScope = { assignmentId?: number; actorId?: string; submissionId?: string }
 
 const pushCopy = new Map([
+  [assignmentHandoffType, [assignmentHandoffTitle, assignmentHandoffBody]],
   ["assignment.created", ["New assignment", "An assignment was added to your team."]],
   ["assignment.reassigned", ["Assignment reassigned", "An assignment was reassigned on your team."]],
   ["assignment.status-changed", ["Assignment status changed", "An assignment moved to a different status."]],
@@ -92,8 +94,7 @@ const pushCopy = new Map([
   ["submission.ready", ["New client submission", "A submission is ready for review."]],
 ])
 
-export function createPushDrain(config: PushConfig, owner: string, scope: PushScope = {}, query = defaultQuery) {
-  const workspace = `intake/${owner}`
+export function createPushDrain(config: PushConfig, owner: string | undefined, scope: PushScope = {}, query = defaultQuery) {
   return createPushDispatcher({
     send: config.send,
     async canDeliver({ notificationId, workspaceId, recipientId }) {
@@ -108,11 +109,17 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
     adapter: {
       async claimPush() {
         const [row] = await query<{ id: string; leaseToken: string; attempt: number; notificationId: string;
-          type: string; assignmentId: number | null; submissionId: string | null; endpoint: string; p256dh: string; auth: string }>(`WITH candidate AS (
-          SELECT d.id, n.type, n.source_assignment_id, n.source_submission_id FROM notifbox_private.push_deliveries d
+          workspaceId: string; recipientId: string;
+          type: string; assignmentId: number | null;
+          submissionId: string | null; endpoint: string; p256dh: string; auth: string }>(`WITH candidate AS (
+          SELECT d.id, n.type, n.source_assignment_id, n.source_submission_id
+          FROM notifbox_private.push_deliveries d
           JOIN notifbox_private.push_devices device ON device.id = d.device_id
           JOIN notifbox_private.notifications n ON n.workspace_id = d.workspace_id AND n.id = d.notification_id
-          WHERE d.workspace_id = $1 AND d.recipient_id = $2 AND device.origin = $3 AND device.vapid_public_key = $4
+          WHERE ((d.workspace_id = $1 AND d.recipient_id = $2) OR (
+              n.type = '${assignmentHandoffType}' AND d.workspace_id = 'intake/' || d.recipient_id
+            ))
+            AND device.origin = $3 AND device.vapid_public_key = $4
             AND d.due_at <= now()
             AND ($5::int IS NULL OR n.source_assignment_id = $5)
             AND ($6::text IS NULL OR EXISTS (
@@ -120,16 +127,19 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
               WHERE a.id = n.source_assignment_id AND a.team_id = n.source_assignment_team_id AND m.user_id = $6
             ))
             AND ($7::uuid IS NULL OR n.source_submission_id = $7)
-          ORDER BY d.due_at, d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
+          ORDER BY CASE WHEN $5::integer IS NOT NULL AND n.type = '${assignmentHandoffType}' THEN 0 ELSE 1 END,
+            d.due_at, d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
         )
         UPDATE notifbox_private.push_deliveries d
         SET lease_token = gen_random_uuid(), due_at = now() + INTERVAL '45 seconds', attempts = attempts + 1
         FROM candidate, notifbox_private.push_devices device
         WHERE d.id = candidate.id AND d.device_id = device.id
         RETURNING d.id, d.lease_token AS "leaseToken", d.attempts AS attempt, d.notification_id AS "notificationId",
+          d.workspace_id AS "workspaceId", d.recipient_id AS "recipientId",
           candidate.type, candidate.source_assignment_id AS "assignmentId", candidate.source_submission_id AS "submissionId",
           device.endpoint, device.p256dh, device.auth`,
-        [workspace, owner, config.origin, config.publicKey, scope.assignmentId ?? null, scope.actorId ?? null, scope.submissionId ?? null])
+        [owner ? `intake/${owner}` : null, owner ?? null, config.origin, config.publicKey, scope.assignmentId ?? null, scope.actorId ?? null,
+          scope.submissionId ?? null])
         if (!row) return null
         const path = row.assignmentId && Number.isSafeInteger(row.assignmentId) && row.assignmentId > 0
           ? `/assignments/${row.assignmentId}`
@@ -137,14 +147,18 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
         const [title, body] = pushCopy.get(row.type) ?? ["Absolute Revision", "You have a new notification."]
         return {
           id: row.id, leaseToken: row.leaseToken, notificationId: row.notificationId, attempt: row.attempt,
-          workspaceId: workspace, recipientId: owner,
+          workspaceId: row.workspaceId, recipientId: row.recipientId,
           subscription: { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
           payload: { notifbox: 1, id: row.notificationId, title, body, path },
         }
       },
       async isPushClaimActive({ id, leaseToken }) {
-        const rows = await query(`SELECT 1 FROM notifbox_private.push_deliveries
-          WHERE id = $1 AND lease_token = $2 AND due_at > now()`, [id, leaseToken])
+        const rows = await query(`SELECT 1 FROM notifbox_private.push_deliveries d
+          JOIN notifbox_private.notifications n ON n.workspace_id = d.workspace_id AND n.id = d.notification_id
+          JOIN notifbox_private.recipient_notifications rn ON rn.workspace_id = d.workspace_id
+            AND rn.recipient_id = d.recipient_id AND rn.notification_id = d.notification_id
+          WHERE d.id = $1 AND d.lease_token = $2 AND d.due_at > now()
+            AND ${visibleAssignmentNotification}`, [id, leaseToken])
         return rows.length === 1
       },
       async finishPush({ id, leaseToken, outcome, delaySeconds }) {
@@ -165,7 +179,7 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
 export async function drainNotificationPush(scope: PushScope = {}, limit = 4) {
   const config = pushConfig()
   const owner = process.env.DROPBOX_OWNER_USER_ID?.trim()
-  if (!config || !owner) return
+  if (!config) return
   try {
     await initNotifboxDb()
     return await createPushDrain(config, owner, scope).dispatch({ limit })

@@ -372,18 +372,20 @@ export function Settings({
           </CardContent>
         </Card>
 
-        {canUseNotifications(user.id) && (
-          <Card id="notifications">
-            <CardHeader>
-              <CardTitle>Notifications</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <NotificationPushSettings />
-              <Separator />
-              <NotificationSoundSettings key={user.id} userId={user.id} />
-            </CardContent>
-          </Card>
-        )}
+        <Card id="notifications">
+          <CardHeader>
+            <CardTitle>Notifications</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <NotificationPushSettings key={user.id} />
+            {canUseNotifications(user.id) && (
+              <>
+                <Separator />
+                <NotificationSoundSettings key={user.id} userId={user.id} />
+              </>
+            )}
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>

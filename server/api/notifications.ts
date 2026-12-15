@@ -93,7 +93,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
   await query(`DO $migration$ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('absoluterevision:notifbox-schema'));
     IF to_regclass('notifbox_private.schema_versions') IS NOT NULL THEN
-      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 3 AND browser_role = ${roleName}) THEN
+      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 5 AND browser_role = ${roleName}) THEN
         RETURN;
       END IF;
     END IF;
@@ -210,7 +210,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
       REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.users FROM PUBLIC, ${role};
     END IF;
     INSERT INTO notifbox_private.schema_versions(version, browser_role)
-    VALUES (3, ${roleName}) ON CONFLICT DO NOTHING;
+    VALUES (3, ${roleName}), (5, ${roleName}) ON CONFLICT DO NOTHING;
     REVOKE ALL ON SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL TABLES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
@@ -404,14 +404,15 @@ export async function handleNotificationsRequest(req: ApiRequest, res: ApiRespon
     await handlePushFlush(req, res, user.id, process.env.DROPBOX_OWNER_USER_ID?.trim())
     return
   }
+  if (view === "push-config" || view === "push-subscription") {
+    const user = await requireVerifiedUser(req)
+    const { handlePushPreference } = await import("./notification-push.js")
+    await handlePushPreference(req, res, user.id, view)
+    return
+  }
   const ownerUserId = configuredOwnerUserId()
   const user = await requireVerifiedUser(req)
   if (user.id !== ownerUserId) throw new HttpError(403, "This notification inbox is not available for your account.")
-  if (view === "push-config" || view === "push-subscription") {
-    const { handlePushPreference } = await import("./notification-push.js")
-    await handlePushPreference(req, res, ownerUserId, view)
-    return
-  }
   await initNotifboxDb()
 
   const request = await toNotificationsFetchRequest(req)

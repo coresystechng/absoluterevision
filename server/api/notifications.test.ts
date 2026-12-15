@@ -59,6 +59,39 @@ beforeEach(async () => {
 afterAll(async () => { await pg?.close() })
 
 describe("private Notifbox PostgreSQL adapter", () => {
+  it("pushes a private handoff only to the current assignee's subscribed device", async () => {
+    const origin = "https://app.example.test"
+    const publicKey = "test-key"
+    const p256dh = Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString("base64url")
+    const auth = Buffer.alloc(16).toString("base64url")
+    const endpoint = "https://fcm.googleapis.com/fcm/send/member"
+    await query(`INSERT INTO notifbox_private.push_devices
+      (workspace_id, recipient_id, origin, vapid_public_key, endpoint, p256dh, auth)
+      VALUES ('intake/member', 'member', $1, $2, $3, $4, $5),
+        ('intake/teammate', 'teammate', $1, $2, 'https://fcm.googleapis.com/fcm/send/teammate', $4, $5)`,
+    [origin, publicKey, endpoint, p256dh, auth])
+    await trustedAssignmentMutation(`
+      SELECT set_config('absoluterevision.assignment_actor', 'owner', TRUE);
+      INSERT INTO team_memberships VALUES (1, 'owner'), (1, 'member'), (1, 'teammate');
+      INSERT INTO assignments (id, team_id, status, assignee_user_id, title, notes)
+      VALUES (101, 1, 'ongoing', 'member', 'Private assignment', 'Private notes'),
+        (102, 1, 'ongoing', 'member', 'Reassigned before push', NULL);
+      UPDATE assignments SET assignee_user_id = 'owner' WHERE id = 102;
+    `)
+    const send = vi.fn().mockResolvedValue({ status: 201, headers: new Headers() })
+    const drain = createPushDrain({ origin, publicKey, send }, "owner", { actorId: "owner" }, query)
+    await expect(drain.dispatch({ limit: 4 })).resolves.toMatchObject({ claimed: 1, sent: 1 })
+    expect(send).toHaveBeenCalledExactlyOnceWith({ endpoint, keys: { p256dh, auth } }, {
+      notifbox: 1, id: expect.any(String), title: "New task assigned",
+      body: "You have been assigned a new task.", path: "/assignments/101",
+    })
+    const memberScope = { workspaceId: "intake/member", recipientId: "member" }
+    const ownerScope = { workspaceId: "intake/owner", recipientId: "owner" }
+    const inbox = createInboxAdapter(query)
+    expect((await inbox.listInbox(memberScope)).map(item => item.type)).toEqual(["assignment.handoff"])
+    expect((await inbox.listInbox(ownerScope)).map(item => item.type)).toContain("assignment.created")
+  })
+
   it("skips table and trigger DDL on the second initialization of a migrated database", async () => {
     await pg.exec(`CREATE FUNCTION public.reject_repeated_migration() RETURNS event_trigger
       LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'unexpected migration DDL'; END $$;
