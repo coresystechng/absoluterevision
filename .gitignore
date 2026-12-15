@@ -106,6 +106,8 @@ dist
 # TernJS port file
 .tern-port
 .vercel
+cloudflare/**/.wrangler/
+cloudflare/**/.dev.vars*
 
 # Browser test artifacts and private session state
 playwright-report/

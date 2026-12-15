@@ -2,6 +2,7 @@ import { createPushDispatcher, createPushHandler, createWebPushSender } from "@c
 
 import { drainAssignmentEmail } from "./assignment-email.js"
 import { query as defaultQuery } from "./db.js"
+import { deadlineReminderAllowed, deadlineReminderBody, deadlineReminderTitle, deadlineReminderType } from "./deadline-reminder-schema.js"
 import { getHeader, getRequestOrigin, HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
 import { initNotifboxDb, visibleNotification } from "./notifications.js"
 
@@ -13,14 +14,21 @@ function pushConfig() {
     && ![process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL].some((host) => host && origin === `https://${host}`)) return null
   try {
     if (new URL(origin).origin !== origin) return null
+    const createSender = (ttl?: string) => createWebPushSender({
+      publicKey, privateKey, subject,
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers)
+        if (ttl) headers.set("TTL", ttl)
+        return fetch(input, {
+          ...init, headers, signal: AbortSignal.any([AbortSignal.timeout(3500), ...(init?.signal ? [init.signal] : [])]),
+        })
+      },
+    })
+    const send = createSender()
+    const sendReminder = createSender("60")
     return {
       origin, publicKey,
-      send: createWebPushSender({
-        publicKey, privateKey, subject,
-        fetch: (input, init) => fetch(input, {
-          ...init, signal: AbortSignal.any([AbortSignal.timeout(3500), ...(init?.signal ? [init.signal] : [])]),
-        }),
-      }),
+      send: (...args: Parameters<typeof send>) => (args[1].title === deadlineReminderTitle ? sendReminder : send)(...args),
     }
   } catch {
     return null
@@ -80,7 +88,7 @@ export async function handlePushPreference(req: ApiRequest, res: ApiResponse, ow
   sendJson(res, response.status, await response.json())
 }
 
-type PushScope = { assignmentId?: number; actorId?: string; submissionId?: string }
+type PushScope = { assignmentId?: number; actorId?: string; submissionId?: string; deadlineRemindersOnly?: boolean }
 
 const pushCopy = new Map([
   ["assignment.created", ["New assignment", "An assignment was added to your team."]],
@@ -101,15 +109,17 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
         JOIN notifbox_private.notifications n ON n.workspace_id = rn.workspace_id AND n.id = rn.notification_id
         WHERE rn.workspace_id = $1 AND rn.recipient_id = $2 AND n.id = $3
           AND rn.dismissed_at IS NULL AND rn.read_at IS NULL AND ${visibleNotification}
-          AND n.created_at > now() - INTERVAL '2 days'`,
+          AND n.created_at > now() - INTERVAL '2 days' AND ${deadlineReminderAllowed}`,
       [workspaceId, recipientId, notificationId])
       return rows.length === 1
     },
     adapter: {
       async claimPush() {
         const [row] = await query<{ id: string; leaseToken: string; attempt: number; notificationId: string;
-          type: string; assignmentId: number | null; submissionId: string | null; endpoint: string; p256dh: string; auth: string }>(`WITH candidate AS (
-          SELECT d.id, n.type, n.source_assignment_id, n.source_submission_id FROM notifbox_private.push_deliveries d
+          type: string; reminderMinutes: number | null; assignmentId: number | null;
+          submissionId: string | null; endpoint: string; p256dh: string; auth: string }>(`WITH candidate AS (
+          SELECT d.id, n.type, n.source_assignment_id, n.source_submission_id, n.deadline_reminder_minutes
+          FROM notifbox_private.push_deliveries d
           JOIN notifbox_private.push_devices device ON device.id = d.device_id
           JOIN notifbox_private.notifications n ON n.workspace_id = d.workspace_id AND n.id = d.notification_id
           WHERE d.workspace_id = $1 AND d.recipient_id = $2 AND device.origin = $3 AND device.vapid_public_key = $4
@@ -120,21 +130,27 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
               WHERE a.id = n.source_assignment_id AND a.team_id = n.source_assignment_team_id AND m.user_id = $6
             ))
             AND ($7::uuid IS NULL OR n.source_submission_id = $7)
-          ORDER BY d.due_at, d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
+            AND (NOT $8::boolean OR n.type = '${deadlineReminderType}')
+          ORDER BY CASE WHEN $8::boolean AND n.deadline_reminder_expires_at <= now() THEN 1 ELSE 0 END,
+            d.due_at, d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
         )
         UPDATE notifbox_private.push_deliveries d
         SET lease_token = gen_random_uuid(), due_at = now() + INTERVAL '45 seconds', attempts = attempts + 1
         FROM candidate, notifbox_private.push_devices device
         WHERE d.id = candidate.id AND d.device_id = device.id
         RETURNING d.id, d.lease_token AS "leaseToken", d.attempts AS attempt, d.notification_id AS "notificationId",
-          candidate.type, candidate.source_assignment_id AS "assignmentId", candidate.source_submission_id AS "submissionId",
+          candidate.type, candidate.deadline_reminder_minutes AS "reminderMinutes",
+          candidate.source_assignment_id AS "assignmentId", candidate.source_submission_id AS "submissionId",
           device.endpoint, device.p256dh, device.auth`,
-        [workspace, owner, config.origin, config.publicKey, scope.assignmentId ?? null, scope.actorId ?? null, scope.submissionId ?? null])
+        [workspace, owner, config.origin, config.publicKey, scope.assignmentId ?? null, scope.actorId ?? null,
+          scope.submissionId ?? null, scope.deadlineRemindersOnly ?? false])
         if (!row) return null
         const path = row.assignmentId && Number.isSafeInteger(row.assignmentId) && row.assignmentId > 0
           ? `/assignments/${row.assignmentId}`
           : row.submissionId ? "/client-submissions" : "/notifications"
-        const [title, body] = pushCopy.get(row.type) ?? ["Absolute Revision", "You have a new notification."]
+        const [title, body] = row.type === deadlineReminderType
+          ? [deadlineReminderTitle, deadlineReminderBody(row.reminderMinutes)]
+          : pushCopy.get(row.type) ?? ["Absolute Revision", "You have a new notification."]
         return {
           id: row.id, leaseToken: row.leaseToken, notificationId: row.notificationId, attempt: row.attempt,
           workspaceId: workspace, recipientId: owner,
@@ -143,8 +159,9 @@ export function createPushDrain(config: PushConfig, owner: string, scope: PushSc
         }
       },
       async isPushClaimActive({ id, leaseToken }) {
-        const rows = await query(`SELECT 1 FROM notifbox_private.push_deliveries
-          WHERE id = $1 AND lease_token = $2 AND due_at > now()`, [id, leaseToken])
+        const rows = await query(`SELECT 1 FROM notifbox_private.push_deliveries d
+          JOIN notifbox_private.notifications n ON n.workspace_id = d.workspace_id AND n.id = d.notification_id
+          WHERE d.id = $1 AND d.lease_token = $2 AND d.due_at > now() AND ${deadlineReminderAllowed}`, [id, leaseToken])
         return rows.length === 1
       },
       async finishPush({ id, leaseToken, outcome, delaySeconds }) {

@@ -4,9 +4,13 @@ const fileOutbox = vi.hoisted(() => ({ publishPendingAssignmentFileNotifications
 vi.mock("./assignment-file-notifications.js", () => fileOutbox)
 const notificationMocks = vi.hoisted(() => ({ maintainSubmissionNotifications: vi.fn() }))
 const emailMocks = vi.hoisted(() => ({ drainAssignmentEmail: vi.fn() }))
+const reminders = vi.hoisted(() => ({ initNotifboxDb: vi.fn(), query: vi.fn(), drainNotificationPush: vi.fn() }))
 vi.mock("./submission-retention.js", () => mocks)
 vi.mock("./submission-notifications.js", () => notificationMocks)
 vi.mock("./assignment-email.js", () => emailMocks)
+vi.mock("./notifications.js", () => ({ initNotifboxDb: reminders.initNotifboxDb }))
+vi.mock("./db.js", () => ({ query: reminders.query }))
+vi.mock("./notification-push.js", () => ({ drainNotificationPush: reminders.drainNotificationPush }))
 import handler from "../../api/cron/submission-retention.js"
 
 const response = () => ({ setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() })
@@ -14,12 +18,33 @@ const assignmentEmail = { sent: 1, skipped: 0, failed: 0, retry: 0 }
 beforeEach(() => {
   fileOutbox.publishPendingAssignmentFileNotifications.mockReset().mockResolvedValue(2)
   vi.stubEnv("CRON_SECRET", "test-cron-secret")
+  vi.stubEnv("DEADLINE_REMINDER_SECRET", "test-reminders-secret")
+  vi.stubEnv("VERCEL_ENV", "production")
+  vi.stubEnv("DROPBOX_OWNER_USER_ID", "owner")
   mocks.cleanupExpiredSubmissions.mockReset().mockResolvedValue({ deleted: 2, failed: 0 })
   notificationMocks.maintainSubmissionNotifications.mockReset().mockResolvedValue({ published: 0, failed: 0 })
   emailMocks.drainAssignmentEmail.mockReset().mockResolvedValue(assignmentEmail)
 })
 
 describe("protected retention job", () => {
+  it("isolates the Cloudflare reminder task from cleanup and requires its own secret", async () => {
+    reminders.query.mockResolvedValueOnce([{ published: 1, nextCheckAt: 42 }])
+    reminders.drainNotificationPush.mockResolvedValueOnce({ sent: 1 })
+    const req = { method: "GET", query: { task: "deadline-reminders" } }
+    const rejected = response()
+    await handler({ ...req, headers: { authorization: "Bearer test-cron-secret" } } as never, rejected as never)
+    expect(rejected.status).toHaveBeenCalledWith(401)
+    expect(reminders.query).not.toHaveBeenCalled()
+
+    const res = response()
+    await handler({ ...req, headers: { authorization: "Bearer test-reminders-secret" } } as never, res as never)
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(res.json).toHaveBeenCalledWith({ published: 1, push: { sent: 1 }, nextCheckAt: 42 })
+    expect(reminders.drainNotificationPush).toHaveBeenCalledWith({ deadlineRemindersOnly: true }, 12)
+    expect(mocks.cleanupExpiredSubmissions).not.toHaveBeenCalled()
+    expect(emailMocks.drainAssignmentEmail).not.toHaveBeenCalled()
+  })
+
   it("rejects missing and invalid credentials before deleting storage", async () => {
     for (const authorization of [undefined, "Bearer invalid", "Bearer test-cron-secret-extra"]) {
       const res = response()

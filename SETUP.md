@@ -291,6 +291,22 @@ The app refuses new intakes until the email proof is valid. Configure and test S
 
 The public intake and email-verification URLs are rewritten to the client-submissions function, which dispatches only these two allowlisted public handlers. Inbox, download, conversion, cron, and assignment endpoints retain their authorization checks. This keeps the deployment at the Hobby plan limit of 12 serverless functions. Local Vite routing uses the same aliases.
 
+### Assignment deadline reminders
+
+Deadline reminders use the owner’s existing Notifbox inbox and registered browser push devices. The 11 checkpoints use Africa/Lagos time, with 11:59 p.m. as the cutoff for a date without a time. Admin completion stops pending alerts. Changing a deadline or reopening an assignment starts at the remaining checkpoints. Each check considers the most recent checkpoint, with a two-minute window for delayed polls.
+
+Deploy AbRev to Vercel with its production Web Push configuration and give the Cloudflare Worker its own shared secret. Generate a random secret, set it as the server-only Vercel Production variable `DEADLINE_REMINDER_SECRET`, and set the same value as an encrypted Worker secret. Use the Worker config under `cloudflare/deadline-reminders`. Set `DEADLINE_REMINDER_WORKER_ORIGIN` in Vercel Production to the Worker’s deployed HTTPS origin, then redeploy AbRev so deadline changes wake the clock.
+
+Cloudflare’s minute timer checks a saved timestamp before contacting AbRev. The Worker stores only that timestamp and a revision counter. AbRev refreshes it after assignment changes. An idle clock rechecks AbRev roughly every 15 minutes to recover from a missed refresh and let Neon suspend between checks.
+
+```sh
+cd cloudflare/deadline-reminders
+npx wrangler secret put DEADLINE_REMINDER_SECRET
+npx wrangler deploy
+```
+
+Verify the scheduled invocations in the Worker dashboard, then create a test assignment with a deadline soon enough to cross a checkpoint. Check the owner’s inbox and a subscribed browser. Mark the assignment Completed before the next checkpoint and verify that no new reminder arrives.
+
 ### Team assignment email
 
 Assignment email uses the same server-side Gmail SMTP credentials as client verification. In Vercel Production it uses `WEB_PUSH_ORIGIN` for links unless `ASSIGNMENT_EMAIL_ORIGIN` is set. Set `ASSIGNMENT_EMAIL_ORIGIN` to the canonical HTTPS app origin if you use a different domain or run without browser push. Vercel Preview does not send assignment email. For a live test in a separate environment, set the HTTPS origin explicitly and use a team with an inbox you control.

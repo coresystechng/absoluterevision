@@ -1,0 +1,20 @@
+{
+  "name": "abrev-deadline-reminders",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "ABREV_ORIGIN": "https://absoluterevision.vercel.app"
+  },
+  "secrets": {
+    "required": ["DEADLINE_REMINDER_SECRET"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "REMINDER_CLOCK", "class_name": "ReminderClock" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReminderClock"] }],
+  "triggers": {
+    "crons": ["* * * * *"]
+  }
+}

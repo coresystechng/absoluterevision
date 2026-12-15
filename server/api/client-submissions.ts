@@ -6,6 +6,7 @@ import { getDocumentUploadSelectionError } from "../../shared/document-uploads.j
 import { getAssignmentWorkflow, isAssignmentType } from "../../shared/assignment-workflows.js"
 import { initFilesDb, query } from "./db.js"
 import { authorizeAssignmentNotifications } from "./assignment-status-notifications.js"
+import { refreshDeadlineReminderClock } from "./deadline-reminder-clock.js"
 import { normalizeFileName } from "./files.js"
 import { HttpError, getHeader, type ApiRequest } from "./http.js"
 import type { DocumentUploadHeaders } from "./document-upload.js"
@@ -377,7 +378,10 @@ export async function convertClientSubmission(user: { id: string; email: string;
     SELECT id, $3, $12, 'created', 'Created from client submission' FROM created
   ) SELECT assignment_id FROM linked`,
   [input.submissionId, owner, user.id, input.teamId, input.assigneeUserId, input.title, input.category, input.priority, stage, input.dueDate, input.notes, user.name || user.email])
-  if (rows[0]) return rows[0].assignment_id
+  if (rows[0]) {
+    if (input.dueDate) await refreshDeadlineReminderClock()
+    return rows[0].assignment_id
+  }
   const existing = await query<{ assignment_id: number | null; converted_at: string | null }>(
     `SELECT s.assignment_id, s.converted_at FROM client_submissions s WHERE s.id = $3 AND ${visibleSubmission}`, [user.id, owner, input.submissionId],
   )

@@ -313,7 +313,11 @@ export function AssignmentDialog({
                 type="time"
                 value={form.dueTime ?? ""}
                 onChange={(event) => setForm((current) => ({ ...current, dueTime: event.target.value }))}
+                aria-describedby="assignment-due-time-help"
               />
+              <p id="assignment-due-time-help" className="text-xs text-muted-foreground">
+                Lagos time. Defaults to 11:59 p.m. when only a date is set.
+              </p>
             </div>
           </div>
 

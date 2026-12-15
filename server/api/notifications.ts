@@ -2,6 +2,7 @@ import { createInboxHandler, createNotifboxServer, type InboxAdapter, type Inbox
 
 import { assignmentFileNotificationSchema } from "./assignment-file-notifications.js"
 import { assignmentStatusNotificationSchema, visibleAssignmentNotification } from "./assignment-status-notifications.js"
+import { deadlineReminderSchema } from "./deadline-reminder-schema.js"
 import { notificationPushSchema } from "./notification-push-schema.js"
 import { query as defaultQuery } from "./db.js"
 import { HttpError, getQueryParam, getRequestOrigin, readRawBody, type ApiRequest, type ApiResponse } from "./http.js"
@@ -93,7 +94,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
   await query(`DO $migration$ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('absoluterevision:notifbox-schema'));
     IF to_regclass('notifbox_private.schema_versions') IS NOT NULL THEN
-      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 3 AND browser_role = ${roleName}) THEN
+      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 4 AND browser_role = ${roleName}) THEN
         RETURN;
       END IF;
     END IF;
@@ -202,6 +203,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     ${assignmentStatusNotificationSchema}
     ${assignmentFileNotificationSchema}
     ${notificationPushSchema}
+    ${deadlineReminderSchema}
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.assignments, public.team_memberships FROM PUBLIC, ${role};
     IF to_regclass('public.teams') IS NOT NULL THEN
       REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.teams FROM PUBLIC, ${role};
@@ -210,7 +212,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
       REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.users FROM PUBLIC, ${role};
     END IF;
     INSERT INTO notifbox_private.schema_versions(version, browser_role)
-    VALUES (3, ${roleName}) ON CONFLICT DO NOTHING;
+    VALUES (3, ${roleName}), (4, ${roleName}) ON CONFLICT DO NOTHING;
     REVOKE ALL ON SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL TABLES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
@@ -219,6 +221,8 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     REVOKE ALL ON FUNCTION notifbox_private.record_assignment_status_change() FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.record_assignment_file_upload(INTEGER, INTEGER) FROM PUBLIC, ${role};
     REVOKE ALL ON FUNCTION notifbox_private.enqueue_browser_push() FROM PUBLIC, ${role};
+    REVOKE ALL ON FUNCTION notifbox_private.publish_deadline_reminders(TEXT, TIMESTAMPTZ) FROM PUBLIC, ${role};
+    REVOKE ALL ON FUNCTION notifbox_private.reset_deadline_reminder_epoch() FROM PUBLIC, ${role};
     REVOKE ALL ON SCHEMA assignment_email_private FROM PUBLIC, ${role};
     REVOKE ALL ON assignment_email_private.deliveries FROM PUBLIC, ${role};
   END $migration$`)
@@ -238,6 +242,8 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
     has_function_privilege($1, 'notifbox_private.record_assignment_status_change()', 'EXECUTE') OR
     has_function_privilege($1, 'notifbox_private.record_assignment_file_upload(integer,integer)', 'EXECUTE') OR
     has_function_privilege($1, 'notifbox_private.enqueue_browser_push()', 'EXECUTE') OR
+    has_function_privilege($1, 'notifbox_private.publish_deadline_reminders(text,timestamptz)', 'EXECUTE') OR
+    has_function_privilege($1, 'notifbox_private.reset_deadline_reminder_epoch()', 'EXECUTE') OR
     has_table_privilege($1, 'notifbox_private.push_devices', 'SELECT, INSERT, UPDATE, DELETE') OR
     has_schema_privilege($1, 'assignment_email_private', 'USAGE') OR
     has_table_privilege($1, 'assignment_email_private.deliveries', 'SELECT, INSERT, UPDATE, DELETE') OR
