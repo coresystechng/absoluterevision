@@ -1,4 +1,5 @@
 import { assignmentWorkflows, isAssignmentType } from "../../shared/assignment-workflows.js"
+import { refreshDeadlineReminderClock } from "./deadline-reminder-clock.js"
 import { authorizeAssignmentNotifications } from "./assignment-status-notifications.js"
 import { initFilesDb, query } from "./db.js"
 import { getHeader, getRequestOrigin, HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
@@ -155,5 +156,6 @@ export async function handleAssignmentMutation(req: ApiRequest, res: ApiResponse
   const rows = mode === "create" ? await createAssignment(userId, detailValues(input))
     : mode === "edit" ? await editAssignment(userId, id as number, detailValues(input))
       : await updateWorkflow(userId, id as number, mode, input)
+  if (rows[0] && (mode !== "create" || input.dueDate)) await refreshDeadlineReminderClock()
   sendJson(res, 200, { id: rows[0]?.id ?? null })
 }

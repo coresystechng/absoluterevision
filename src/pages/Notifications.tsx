@@ -27,6 +27,7 @@ function notificationLink(item: NotificationItem) {
     item.type !== "assignment.created" &&
     item.type !== "assignment.reassigned" &&
     item.type !== "assignment.handoff" &&
+    item.type !== "assignment.deadline-reminder" &&
     item.type !== "assignment.file-uploaded"
   ) return null
 

@@ -12,6 +12,7 @@ import {
 import type { ApiRequest } from "./http.js"
 import { createPushDrain } from "./notification-push.js"
 import { assignmentEmailSchema } from "./assignment-email-schema.js"
+import { nextDeadlineReminderAt } from "./deadline-reminder-schema.js"
 
 let pg: PGlite
 const query = async <T>(sql: string, params: readonly unknown[] = []) =>
@@ -92,6 +93,66 @@ describe("private Notifbox PostgreSQL adapter", () => {
     expect((await inbox.listInbox(ownerScope)).map(item => item.type)).toContain("assignment.created")
   })
 
+  it("publishes each of the eleven checkpoints once using the Lagos date-only cutoff", async () => {
+    const deadline = Date.parse("2030-01-20T22:59:00Z")
+    const offsets = [10080, 5040, 1440, 720, 360, 180, 90, 60, 30, 10, 5]
+    await pg.exec(`INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
+      INSERT INTO assignments (id, team_id, status, due_date, deadline_reminders_since) VALUES
+        (101, 1, 'not-started', '2030-01-20', '2030-01-01'),
+        (102, 1, 'completed', '2030-01-20', '2030-01-01'),
+        (103, 2, 'ongoing', '2030-01-20', '2030-01-01'),
+        (104, 1, 'ongoing', NULL, '2030-01-01');`)
+    const tick = (at: number) => query<{ published: number }>(
+      "SELECT notifbox_private.publish_deadline_reminders('owner', $1) AS published", [new Date(at).toISOString()],
+    )
+    for (const minutes of offsets) {
+      const at = deadline - minutes * 60_000
+      expect(await tick(at - 1000)).toEqual([{ published: 0 }])
+      expect(await tick(at + 50_000)).toEqual([{ published: 1 }])
+      expect(await tick(at + 60_000)).toEqual([{ published: 0 }])
+    }
+    expect(await tick(deadline)).toEqual([{ published: 0 }])
+    expect(await query(`SELECT source_assignment_id AS id, deadline_reminder_minutes AS minutes
+      FROM notifbox_private.notifications ORDER BY sequence_id`)).toEqual(offsets.map(minutes => ({ id: 101, minutes })))
+  })
+
+  it("skips stale checkpoints and stops queued pushes on completion or deadline edits", async () => {
+    const origin = "https://app.example.test"
+    const publicKey = "test-key"
+    const endpoint = "https://fcm.googleapis.com/fcm/send/test-device"
+    const p256dh = Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString("base64url")
+    const auth = Buffer.alloc(16).toString("base64url")
+    await query(`INSERT INTO notifbox_private.push_devices
+      (workspace_id, recipient_id, origin, vapid_public_key, endpoint, p256dh, auth)
+      VALUES ('intake/owner', 'owner', $1, $2, $3, $4, $5)`, [origin, publicKey, endpoint, p256dh, auth])
+    await pg.exec(`INSERT INTO team_memberships VALUES (1, 'owner');
+      WITH deadline AS (
+        SELECT date_trunc('minute', now() AT TIME ZONE 'Africa/Lagos') + INTERVAL '5 minutes' AS local_time
+      )
+      INSERT INTO assignments (id, team_id, status, title, due_date, due_time, deadline_reminders_since)
+      SELECT id, 1, 'ongoing', 'Private title', local_time::date, local_time::time, now() - INTERVAL '1 day'
+      FROM deadline CROSS JOIN generate_series(101, 103) id;`)
+    const tick = () => query<{ published: number }>(
+      "SELECT notifbox_private.publish_deadline_reminders('owner', statement_timestamp()) AS published",
+    )
+    expect(await tick()).toEqual([{ published: 3 }])
+    await pg.exec(`UPDATE assignments SET status = 'completed' WHERE id = 101;
+      UPDATE assignments SET due_date = due_date + 1 WHERE id = 102;`)
+    const [next] = await query<{ next: number }>(`SELECT ${nextDeadlineReminderAt} AS next`, ["owner"])
+    expect(next.next).toBeGreaterThan(Date.now())
+    expect(next.next).toBeLessThanOrEqual(Date.now() + 5 * 60_000)
+    const send = vi.fn().mockResolvedValue({ status: 201, headers: new Headers() })
+    await expect(createPushDrain({ origin, publicKey, send }, "owner", { deadlineRemindersOnly: true }, query)
+      .dispatch({ limit: 3 })).resolves.toMatchObject({ skipped: 2, sent: 1 })
+    expect(send).toHaveBeenCalledExactlyOnceWith({ endpoint, keys: { p256dh, auth } }, {
+      notifbox: 1, id: expect.any(String), title: "Deadline approaching",
+      body: "An assignment is due in about 5 minutes.", path: "/assignments/103",
+    })
+    await pg.exec("UPDATE assignments SET status = 'ongoing' WHERE id = 101")
+    expect(await tick()).toEqual([{ published: 0 }])
+    expect(await query(`SELECT count(*)::int AS total FROM notifbox_private.notifications`)).toEqual([{ total: 3 }])
+  })
+
   it("skips table and trigger DDL on the second initialization of a migrated database", async () => {
     await pg.exec(`CREATE FUNCTION public.reject_repeated_migration() RETURNS event_trigger
       LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'unexpected migration DDL'; END $$;
@@ -101,6 +162,21 @@ describe("private Notifbox PostgreSQL adapter", () => {
       await initializeNotifboxSchema(query, "browser_client", "owner")
     } finally {
       await pg.exec("DROP EVENT TRIGGER reject_repeated_migration; DROP FUNCTION public.reject_repeated_migration();")
+    }
+  })
+
+  it("installs deadline reminders when upgrading the production assignee-push schema", async () => {
+    await pg.exec("BEGIN")
+    try {
+      await pg.exec(`DELETE FROM notifbox_private.schema_versions WHERE version NOT IN (3, 5);
+        DROP FUNCTION notifbox_private.publish_deadline_reminders(TEXT, TIMESTAMPTZ);`)
+      await initializeNotifboxSchema(query, "browser_client", "owner")
+      expect(await query(`SELECT version FROM notifbox_private.schema_versions
+        WHERE browser_role = 'browser_client' ORDER BY version`)).toEqual([3, 4, 5, 6].map(version => ({ version })))
+      expect(await query(`SELECT notifbox_private.publish_deadline_reminders('owner', now()) AS published`))
+        .toEqual([{ published: 0 }])
+    } finally {
+      await pg.exec("ROLLBACK")
     }
   })
 
