@@ -88,7 +88,7 @@ describe("deployed /api/notifications alias", () => {
     expect((await pg.query("SELECT user_id, assignee_user_id, title, progress, progress_stage FROM assignments WHERE id = $1", [id])).rows)
       .toEqual([{ user_id: "admin", assignee_user_id: "owner", title: "Revised", progress: 100, progress_stage: "final-review" }])
     expect((await pg.query("SELECT type FROM notifbox_private.notifications ORDER BY sequence_id")).rows)
-      .toEqual([{ type: "assignment.created" }, { type: "assignment.reassigned" },
+      .toEqual([{ type: "assignment.handoff" }, { type: "assignment.created" }, { type: "assignment.handoff" },
         { type: "assignment.progress-changed" }, { type: "assignment.status-changed" }])
     expect((await pg.query(`SELECT kind, recipient_user_id FROM assignment_email_private.deliveries
       WHERE assignment_id = $1 ORDER BY created_at`, [id])).rows).toEqual([
@@ -194,7 +194,7 @@ describe("deployed /api/notifications alias", () => {
     expect(database.query).not.toHaveBeenCalled()
   })
 
-  it("allows push enrollment only for the verified owner on the configured preview origin", async () => {
+  it("allows verified team members to enroll their own device on the configured preview origin", async () => {
     const publicKey = Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString("base64url")
     const authKey = Buffer.alloc(16).toString("base64url")
     vi.stubEnv("VERCEL_ENV", "preview")
@@ -215,12 +215,14 @@ describe("deployed /api/notifications alias", () => {
       body: { action: "subscribe", subscription },
     }
     auth.requireVerifiedUser.mockResolvedValueOnce({ id: "teammate" })
-    const denied = response()
-    await handler(pushRequest as never, denied as never)
-    expect(denied.status).toHaveBeenCalledWith(403)
     const enrolled = response()
     await handler(pushRequest as never, enrolled as never)
     expect(enrolled.json).toHaveBeenCalledWith(true)
+    expect((await pg.query("SELECT workspace_id, recipient_id FROM notifbox_private.push_devices")).rows)
+      .toEqual([{ workspace_id: "intake/teammate", recipient_id: "teammate" }])
+    const otherUser = response()
+    await handler(pushRequest as never, otherUser as never)
+    expect(otherUser.json).toHaveBeenCalledWith(false)
     const invalidEndpoint = response()
     await handler({ ...pushRequest, body: { action: "subscribe", subscription: {
       ...subscription, endpoint: "https://fcm.googleapis.com.attacker.example/send/one",
@@ -232,6 +234,7 @@ describe("deployed /api/notifications alias", () => {
     await handler(configRequest as never, otherPreview as never)
     expect(otherPreview.json).toHaveBeenCalledWith({ enabled: false })
     const removed = response()
+    auth.requireVerifiedUser.mockResolvedValueOnce({ id: "teammate" })
     await handler({ ...pushRequest, body: { action: "unsubscribe", endpoint: subscription.endpoint } } as never, removed as never)
     expect(removed.json).toHaveBeenCalledWith(true)
     expect((await pg.query("SELECT id FROM notifbox_private.push_devices")).rows).toEqual([])

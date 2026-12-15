@@ -1,5 +1,9 @@
 import { assignmentWorkflows } from "../../shared/assignment-workflows.js"
 
+export const assignmentHandoffType = "assignment.handoff"
+export const assignmentHandoffTitle = "New task assigned"
+export const assignmentHandoffBody = "You have been assigned a new task."
+
 const editorialStages = assignmentWorkflows.Assignment
 const designStages = assignmentWorkflows.Design
 const stageLabels = Object.fromEntries([...editorialStages, ...designStages].map(({ value, label }) => [value, label]))
@@ -37,6 +41,7 @@ export const assignmentStatusNotificationSchema = `
       v_deadline_change TEXT;
       v_type TEXT;
       v_event_key TEXT;
+      v_handoff_key TEXT;
       v_stage_labels CONSTANT JSONB := $labels$${JSON.stringify(stageLabels)}$labels$::JSONB;
       v_legacy_design_labels CONSTANT JSONB := $labels$${JSON.stringify(legacyDesignStageLabels)}$labels$::JSONB;
       v_status_labels CONSTANT JSONB := '{"not-started":"Not Started","ongoing":"Ongoing","completed":"Completed"}'::JSONB;
@@ -150,7 +155,28 @@ export const assignmentStatusNotificationSchema = `
       FROM notifbox_private.assignment_status_inbox config
       JOIN public.team_memberships m ON m.user_id = config.owner_user_id
       WHERE config.singleton AND m.team_id = NEW.team_id;
-      IF NOT FOUND THEN
+
+      IF v_email_kind = 'reassigned' THEN
+        DELETE FROM notifbox_private.push_deliveries d USING notifbox_private.notifications n
+        WHERE d.workspace_id = n.workspace_id AND d.notification_id = n.id
+          AND n.source_assignment_id = NEW.id AND n.type = '${assignmentHandoffType}';
+      END IF;
+      IF v_email_kind IN ('assigned', 'reassigned') AND v_actor <> NEW.assignee_user_id AND EXISTS (
+        SELECT 1 FROM public.team_memberships m WHERE m.team_id = NEW.team_id AND m.user_id = NEW.assignee_user_id
+      ) THEN
+        v_handoff_key := '${assignmentHandoffType}:' || NEW.id::TEXT || ':' || split_part(v_event_key, ':', 3);
+        PERFORM notifbox_private.publish_notification(
+          'intake/' || NEW.assignee_user_id, v_handoff_key, '${assignmentHandoffType}',
+          '${assignmentHandoffTitle}', '${assignmentHandoffBody}', ARRAY[NEW.assignee_user_id]
+        );
+        UPDATE notifbox_private.notifications
+        SET source_assignment_id = NEW.id, source_assignment_team_id = NEW.team_id
+        WHERE workspace_id = 'intake/' || NEW.assignee_user_id AND event_key = v_handoff_key;
+        -- The owner receives the personal handoff when they are the assignee.
+        IF v_owner = NEW.assignee_user_id THEN RETURN NEW; END IF;
+      END IF;
+
+      IF v_owner IS NULL THEN
         RETURN NEW;
       END IF;
       PERFORM notifbox_private.publish_notification(
@@ -191,4 +217,5 @@ export const visibleAssignmentNotification = `(n.source_assignment_id IS NULL OR
     AND a.team_id = n.source_assignment_team_id
     AND m.user_id = rn.recipient_id
     AND n.workspace_id = 'intake/' || m.user_id
+    AND (n.type <> '${assignmentHandoffType}' OR a.assignee_user_id = m.user_id)
 ))`
