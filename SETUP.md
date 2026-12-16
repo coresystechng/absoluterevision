@@ -291,6 +291,10 @@ The app refuses new intakes until the email proof is valid. Configure and test S
 
 The public intake and email-verification URLs are rewritten to the client-submissions function, which dispatches only these two allowlisted public handlers. Inbox, download, conversion, cron, and assignment endpoints retain their authorization checks. This keeps the deployment at the Hobby plan limit of 12 serverless functions. Local Vite routing uses the same aliases.
 
+### Personal notification inbox
+
+Signed-in users can open their inbox from the notification bell. Team members see alerts for their own new assignments and reassignments while they still have access to those assignments. The owner also sees workspace activity and client submission alerts. The inbox and unread count work when browser push is turned off.
+
 ### Assignment deadline reminders
 
 Deadline reminders use the owner’s existing Notifbox inbox and registered browser push devices. The 11 checkpoints use Africa/Lagos time, with 11:59 p.m. as the cutoff for a date without a time. Admin completion stops pending alerts. Changing a deadline or reopening an assignment starts at the remaining checkpoints. Each check considers the most recent checkpoint, with a two-minute window for delayed polls.

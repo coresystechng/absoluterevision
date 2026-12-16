@@ -9,7 +9,6 @@ import { ThemeProvider } from "@/hooks/useTheme"
 const updateProfile = vi.fn()
 const saveTeam = vi.hoisted(() => vi.fn())
 const unreadCount = vi.hoisted(() => vi.fn<() => number | null>())
-vi.mock("@/api/notifications", () => ({ canUseNotifications: (userId: string) => userId === "owner" }))
 vi.mock("@/hooks/useNotificationsUnreadCount", () => ({ useNotificationsUnreadCount: unreadCount }))
 vi.mock("@/api/users", () => ({ updateActiveTeamSelection: saveTeam }))
 vi.mock("@/hooks/useWorkspace", () => ({ useWorkspace: () => ({ profile: { activeTeamId: 1 }, updateProfile }) }))
@@ -18,17 +17,16 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }))
 
 describe("Navbar", () => {
   beforeEach(() => { vi.clearAllMocks() })
-  it("shows an unread dot and exposes the count through the bell's label", () => {
+  it("shows a team member the unread count and links to their inbox", () => {
     unreadCount.mockReturnValue(12)
-    const navbar = () => <ThemeProvider><MemoryRouter><Navbar user={{ id: "owner", email: "owner@example.com", displayName: "Owner" }} onSignOut={() => undefined} /></MemoryRouter></ThemeProvider>
+    const navbar = () => <ThemeProvider><MemoryRouter><Navbar user={{ id: "member", email: "member@example.com", displayName: "Member" }} onSignOut={() => undefined} /></MemoryRouter></ThemeProvider>
     const { rerender } = render(navbar())
 
     const bell = screen.getByRole("link", { name: "Open notifications, 12 unread" })
     expect(bell).toHaveAttribute("href", "/notifications")
-    const dot = bell.querySelector(".bg-destructive")
-    expect(dot).toBeVisible()
-    expect(dot).toHaveAttribute("aria-hidden", "true")
-    expect(bell.textContent).toBe("")
+    const badge = screen.getByText("12")
+    expect(badge).toBeVisible()
+    expect(badge).toHaveAttribute("aria-hidden", "true")
 
     unreadCount.mockReturnValue(0)
     rerender(navbar())

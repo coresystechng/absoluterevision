@@ -12,7 +12,7 @@ vi.mock("@/api/users", () => ({ getOrCreateUser: vi.fn(), updateProfile: vi.fn()
 vi.mock("@/api/teams", () => ({ getTeams: vi.fn(), getTeamMembers: vi.fn() }))
 vi.mock("@/components/Navbar", () => ({ Navbar: () => <nav>Navigation</nav> }))
 vi.mock("@/components/SignupInvitations", () => ({ SignupInvitations: () => null }))
-vi.mock("@/api/notifications", () => ({ canUseNotifications: (id: string) => id === "A" }))
+vi.mock("@/api/notifications", () => ({ isNotificationsOwner: (id: string) => id === "A" }))
 const user = { id: "A", email: "a@example.com", displayName: "Alice" }
 const profile = { ...user, activeTeamId: 1, dashboardFilters: { types: [], priorities: [], statuses: [] }, createdAt: "2026-01-01" }
 

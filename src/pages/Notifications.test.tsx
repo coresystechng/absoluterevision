@@ -16,7 +16,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/api/notifications", () => ({
-  canUseNotifications: (userId: string) => userId === "owner",
   createNotificationsClient: () => ({
     getInboxPage: mocks.getInboxPage,
     getUnreadCount: mocks.getUnreadCount,
@@ -30,7 +29,7 @@ vi.mock("@/components/Navbar", () => ({ Navbar: () => <div data-testid="navbar" 
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError, info: mocks.toastInfo } }))
 
 const owner = { id: "owner", email: "owner@example.com", displayName: "Owner" }
-const outsider = { id: "member", email: "member@example.com", displayName: "Member" }
+const member = { id: "member", email: "member@example.com", displayName: "Member" }
 const item = { id: "n1", eventKey: "submission-1", type: "submission.ready", title: "New client submission", body: "Review the uploaded files.", createdAt: "2026-11-27T10:00:00.000Z", readAt: null }
 
 function LocationProbe() {
@@ -51,10 +50,20 @@ describe("Notifications", () => {
     mocks.dismiss.mockResolvedValue(true)
   })
 
-  it("does not render or request the inbox for a non-owner", () => {
-    renderPage(outsider)
-    expect(screen.queryByRole("heading", { name: "Notifications" })).not.toBeInTheDocument()
-    expect(mocks.getInboxPage).not.toHaveBeenCalled()
+  it("opens a team member's handoff from the notifications page", async () => {
+    const user = userEvent.setup()
+    mocks.getInboxPage.mockResolvedValue({ items: [{
+      ...item,
+      eventKey: "assignment.handoff:41:created",
+      type: "assignment.handoff",
+      title: "Research brief",
+      body: "You have been assigned a new task.",
+    }], nextCursor: null })
+    renderPage(member)
+    expect(await screen.findByRole("heading", { name: "Notifications" })).toBeVisible()
+    await user.click(await screen.findByRole("link", { name: "View assignment" }))
+    expect(mocks.markRead).toHaveBeenCalledWith(item.id)
+    await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("/assignments/41"))
   })
 
   it("loads an accessible alert, marks it read before navigating, and keeps client submissions separate", async () => {

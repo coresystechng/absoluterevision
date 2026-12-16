@@ -31,7 +31,7 @@ export function notificationsOwnerUserId() {
   return (import.meta.env.VITE_DROPBOX_OWNER_USER_ID as string | undefined)?.trim() || null
 }
 
-export function canUseNotifications(userId: string) {
+export function isNotificationsOwner(userId: string) {
   const ownerId = notificationsOwnerUserId()
   return Boolean(ownerId && userId === ownerId)
 }

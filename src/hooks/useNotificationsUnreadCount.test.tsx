@@ -10,7 +10,7 @@ const { getUnreadCount, isEnabled, play } = vi.hoisted(() => ({
 }))
 
 vi.mock("@/api/notifications", () => ({
-  canUseNotifications: () => true,
+  isNotificationsOwner: (userId: string) => userId === "owner",
   createNotificationsClient: () => ({ getUnreadCount }),
   notificationsChangedEvent: "absolute-revision:notifications-changed",
 }))
@@ -50,4 +50,10 @@ it("plays sound only for increases after the first count in the active tab and w
     hasFocus.mockRestore()
     visibility.mockRestore()
   }
+})
+
+it("loads a team member's unread count", async () => {
+  getUnreadCount.mockResolvedValue(2)
+  const { result } = renderHook(() => useNotificationsUnreadCount("member"))
+  await waitFor(() => expect(result.current).toBe(2))
 })
