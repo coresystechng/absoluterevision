@@ -4,7 +4,7 @@ import { ArrowLeft, MoreHorizontal, Pencil, Plus, Trash2, UserMinus, UserPlus, U
 import { useLocation, useNavigate } from "react-router-dom"
 
 import { removeAll } from "@/api/assignments"
-import { canUseNotifications } from "@/api/notifications"
+import { isNotificationsOwner } from "@/api/notifications"
 import {
   updateActiveTeamSelection,
   updateDashboardFilters,
@@ -378,7 +378,7 @@ export function Settings({
           </CardHeader>
           <CardContent className="grid gap-4">
             <NotificationPushSettings key={user.id} />
-            {canUseNotifications(user.id) && (
+            {isNotificationsOwner(user.id) && (
               <>
                 <Separator />
                 <NotificationSoundSettings key={user.id} userId={user.id} />

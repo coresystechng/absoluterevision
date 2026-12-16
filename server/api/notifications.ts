@@ -1,7 +1,7 @@
 import { createInboxHandler, createNotifboxServer, type InboxAdapter, type InboxScope, type PublishEvent } from "@clnsdzy/notifbox/server"
 
 import { assignmentFileNotificationSchema } from "./assignment-file-notifications.js"
-import { assignmentStatusNotificationSchema, visibleAssignmentNotification } from "./assignment-status-notifications.js"
+import { assignmentHandoffType, assignmentStatusNotificationSchema, visibleAssignmentNotification } from "./assignment-status-notifications.js"
 import { deadlineReminderSchema } from "./deadline-reminder-schema.js"
 import { notificationPushSchema } from "./notification-push-schema.js"
 import { query as defaultQuery } from "./db.js"
@@ -62,8 +62,8 @@ function safeCount(value: string | number | undefined, label: string) {
   return count
 }
 
-function inboxWorkspace(ownerUserId: string) {
-  return `intake/${ownerUserId}`
+function inboxWorkspace(userId: string) {
+  return `intake/${userId}`
 }
 
 function configuredOwnerUserId() {
@@ -270,7 +270,10 @@ export function initNotifboxDb() {
   return initPromise
 }
 
-export function createInboxAdapter(query: Query = defaultQuery): InboxAdapter {
+export function createInboxAdapter(query: Query = defaultQuery, { handoffsOnly = false } = {}): InboxAdapter {
+  const visibleInboxItem = handoffsOnly
+    ? `${visibleNotification} AND n.type = '${assignmentHandoffType}' AND n.source_assignment_id IS NOT NULL`
+    : visibleNotification
   const adapter: InboxAdapter = {
     async publish(event: Required<PublishEvent>) {
       const rows = await query<{ notification: NotificationRow }>(`SELECT notifbox_private.publish_notification(
@@ -291,7 +294,7 @@ export function createInboxAdapter(query: Query = defaultQuery): InboxAdapter {
           ON source_assignment.id = n.source_assignment_id AND source_assignment.team_id = n.source_assignment_team_id
         WHERE rn.workspace_id = $1 AND rn.recipient_id = $2 AND rn.dismissed_at IS NULL
           AND ($3::BIGINT IS NULL OR rn.sequence_id < $3::BIGINT)
-          AND ${visibleNotification}
+          AND ${visibleInboxItem}
         ORDER BY rn.sequence_id DESC LIMIT $4`, [workspaceId, recipientId, cursor, limit + 1])
       const selected = rows.slice(0, limit)
       return {
@@ -318,7 +321,7 @@ export function createInboxAdapter(query: Query = defaultQuery): InboxAdapter {
           ON n.workspace_id = rn.workspace_id AND n.id = rn.notification_id
         WHERE rn.workspace_id = $1 AND rn.recipient_id = $2
           AND rn.dismissed_at IS NULL AND rn.read_at IS NULL
-          AND ${visibleNotification}`, [workspaceId, recipientId])
+          AND ${visibleInboxItem}`, [workspaceId, recipientId])
       return safeCount(rows[0]?.count, "unread count")
     },
 
@@ -329,7 +332,7 @@ export function createInboxAdapter(query: Query = defaultQuery): InboxAdapter {
         FROM notifbox_private.notifications n
         WHERE rn.workspace_id = $1 AND rn.recipient_id = $2 AND rn.notification_id = $3
           AND rn.dismissed_at IS NULL AND n.workspace_id = rn.workspace_id AND n.id = rn.notification_id
-          AND ${visibleNotification}
+          AND ${visibleInboxItem}
         RETURNING TRUE AS changed`, [workspaceId, recipientId, notificationId])
       return Boolean(rows[0]?.changed)
     },
@@ -341,7 +344,7 @@ export function createInboxAdapter(query: Query = defaultQuery): InboxAdapter {
         FROM notifbox_private.notifications n
         WHERE rn.workspace_id = $1 AND rn.recipient_id = $2 AND rn.notification_id = $3
           AND rn.dismissed_at IS NULL AND n.workspace_id = rn.workspace_id AND n.id = rn.notification_id
-          AND ${visibleNotification}
+          AND ${visibleInboxItem}
         RETURNING TRUE AS changed`, [workspaceId, recipientId, notificationId])
       return Boolean(rows[0]?.changed)
     },
@@ -353,7 +356,7 @@ export function createInboxAdapter(query: Query = defaultQuery): InboxAdapter {
         WHERE rn.workspace_id = $1 AND rn.recipient_id = $2
           AND rn.dismissed_at IS NULL AND rn.read_at IS NULL
           AND n.workspace_id = rn.workspace_id AND n.id = rn.notification_id
-          AND ${visibleNotification}
+          AND ${visibleInboxItem}
         RETURNING rn.notification_id AS id`, [workspaceId, recipientId])
       return safeCount(rows.length, "marked count")
     },
@@ -418,12 +421,12 @@ export async function handleNotificationsRequest(req: ApiRequest, res: ApiRespon
   }
   const ownerUserId = configuredOwnerUserId()
   const user = await requireVerifiedUser(req)
-  if (user.id !== ownerUserId) throw new HttpError(403, "This notification inbox is not available for your account.")
   await initNotifboxDb()
 
   const request = await toNotificationsFetchRequest(req)
   const handle = createNotificationsFetchHandler({
-    resolveScope: () => ({ workspaceId: inboxWorkspace(ownerUserId), recipientId: user.id }),
+    adapter: createInboxAdapter(defaultQuery, { handoffsOnly: user.id !== ownerUserId }),
+    resolveScope: () => ({ workspaceId: inboxWorkspace(user.id), recipientId: user.id }),
   })
   const response = await handle(request)
   copyResponseHeaders(response, res)

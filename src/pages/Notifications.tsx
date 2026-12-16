@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Link, Navigate, useNavigate } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { ArrowLeft, Bell, CheckCheck, Inbox, Loader2, RefreshCw, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { canUseNotifications, createNotificationsClient, notificationsChangedEvent, type NotificationItem, type NotificationPage } from "@/api/notifications"
+import { createNotificationsClient, notificationsChangedEvent, type NotificationItem, type NotificationPage } from "@/api/notifications"
 import { Navbar } from "@/components/Navbar"
 import { StatePanel } from "@/components/StatePanel"
 import { Badge } from "@/components/ui/badge"
@@ -42,7 +42,6 @@ function notifyChanged() {
 }
 
 export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: () => void | Promise<void> }) {
-  const owner = canUseNotifications(user.id)
   const navigate = useNavigate()
   const [page, setPage] = useState<NotificationPage | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -52,7 +51,7 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
   const mutationInFlight = useRef(false)
 
   const load = useCallback(async (cursor?: string | null) => {
-    if (!owner || mutationInFlight.current) return
+    if (mutationInFlight.current) return
     const request = ++requestId.current
     setIsLoading(true)
     setError(null)
@@ -65,7 +64,7 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
     } finally {
       if (request === requestId.current) setIsLoading(false)
     }
-  }, [owner])
+  }, [])
 
   useEffect(() => {
     setPage(null)
@@ -148,8 +147,6 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
       if (request === requestId.current) setBusy(null)
     }
   }
-
-  if (!owner) return <Navigate to="/dashboard" replace />
 
   return (
     <div className="min-h-screen bg-background">

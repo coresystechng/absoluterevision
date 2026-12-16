@@ -1,17 +1,12 @@
 import { useEffect, useState } from "react"
 
-import { createNotificationsClient, canUseNotifications, notificationsChangedEvent } from "@/api/notifications"
+import { createNotificationsClient, isNotificationsOwner, notificationsChangedEvent } from "@/api/notifications"
 import { getNotificationSoundChoice, isNotificationSoundEnabled, playNotificationSound } from "@/lib/notification-sound"
 
-export function useNotificationsUnreadCount(userId: string, enabled = canUseNotifications(userId)) {
+export function useNotificationsUnreadCount(userId: string) {
   const [result, setResult] = useState<{ userId: string; count: number } | null>(null)
 
   useEffect(() => {
-    if (!enabled || !canUseNotifications(userId)) {
-      setResult(null)
-      return
-    }
-
     let active = true
     let loading = false
     let refreshPending = false
@@ -27,7 +22,7 @@ export function useNotificationsUnreadCount(userId: string, enabled = canUseNoti
         const count = await createNotificationsClient().getUnreadCount()
         if (active) {
           if (previousCount !== null && count > previousCount && document.visibilityState === "visible"
-            && document.hasFocus() && isNotificationSoundEnabled(userId)) {
+            && document.hasFocus() && isNotificationsOwner(userId) && isNotificationSoundEnabled(userId)) {
             void playNotificationSound(getNotificationSoundChoice(userId)).catch(() => undefined)
           }
           previousCount = count
@@ -58,7 +53,7 @@ export function useNotificationsUnreadCount(userId: string, enabled = canUseNoti
       document.removeEventListener("visibilitychange", onVisible)
       window.removeEventListener(notificationsChangedEvent, onVisible)
     }
-  }, [enabled, userId])
+  }, [userId])
 
-  return enabled && result?.userId === userId ? result.count : null
+  return result?.userId === userId ? result.count : null
 }

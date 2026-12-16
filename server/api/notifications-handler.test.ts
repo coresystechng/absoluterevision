@@ -186,12 +186,57 @@ describe("deployed /api/notifications alias", () => {
     expect(database.query).not.toHaveBeenCalled()
   })
 
-  it("denies authenticated non-owners before database access", async () => {
-    auth.requireVerifiedUser.mockResolvedValue({ id: "other", email: "other@example.com", name: "Other" })
-    const res = response()
-    await handler(notificationRequest() as never, res as never)
-    expect(res.status).toHaveBeenCalledWith(403)
-    expect(database.query).not.toHaveBeenCalled()
+  it("scopes the member inbox and every inbox action to the member's visible handoffs", async () => {
+    const req = notificationRequest()
+    const inbox = async (userId: string, options: { view?: string; body?: object } = {}) => {
+      auth.requireVerifiedUser.mockResolvedValueOnce({ id: userId })
+      const res = response()
+      const params = new URLSearchParams({ recipientId: "owner", workspaceId: "intake/owner" })
+      if (options.view) params.set("view", options.view)
+      await handler({
+        ...req, method: options.body ? "POST" : "GET", url: `${req.url}?${params}`,
+        headers: { ...req.headers, "content-type": "application/json" }, body: options.body,
+      } as never, res as never)
+      expect(res.status).toHaveBeenCalledWith(200)
+      expect(res.setHeader).toHaveBeenCalledWith("cache-control", "private, no-store")
+      return JSON.parse(res.body)
+    }
+    await inbox("owner")
+    await pg.exec("BEGIN")
+    try {
+      await pg.exec(`
+        INSERT INTO users (id, email) VALUES ('inbox-member', 'inbox@example.test');
+        INSERT INTO users (id, email) VALUES ('owner', 'owner@example.test') ON CONFLICT (id) DO NOTHING;
+        INSERT INTO teams (id, name, admin_user_id) VALUES (110, 'Inbox test', 'owner');
+        INSERT INTO team_memberships (team_id, user_id, role)
+        VALUES (110, 'owner', 'admin'), (110, 'inbox-member', 'member');
+        SELECT set_config('absoluterevision.assignment_mutation', 'on', TRUE);
+        SELECT set_config('absoluterevision.assignment_actor', 'owner', TRUE);
+        INSERT INTO assignments (id, user_id, team_id, assignee_user_id, title)
+        VALUES (110, 'owner', 110, 'inbox-member', 'Inbox assignment');
+        SELECT notifbox_private.publish_notification('intake/inbox-member', 'internal', 'submission.ready',
+          'Private activity', 'Restricted details', ARRAY['inbox-member']);
+      `)
+      const { items } = await inbox("inbox-member", { view: "page" })
+      expect(items).toEqual([expect.objectContaining({ type: "assignment.handoff", title: "Inbox assignment" })])
+      const [ownerAlert] = await inbox("owner")
+      expect(ownerAlert).toMatchObject({ type: "assignment.created" })
+      expect(await inbox("inbox-member", { view: "unread" })).toBe(1)
+      expect(await inbox("outsider")).toEqual([])
+      for (const action of ["markRead", "dismiss"]) {
+        expect(await inbox("inbox-member", { body: { action, notificationId: ownerAlert.id } })).toBe(false)
+        expect(await inbox("outsider", { body: { action, notificationId: items[0].id } })).toBe(false)
+      }
+      expect(await inbox("inbox-member", { body: { action: "markAllRead" } })).toBe(1)
+      expect(await inbox("inbox-member", { view: "unread" })).toBe(0)
+      expect(await inbox("owner", { view: "unread" })).toBe(1)
+
+      await pg.exec("SELECT set_config('absoluterevision.assignment_mutation', 'off', TRUE); UPDATE assignments SET assignee_user_id = 'owner' WHERE id = 110")
+      expect(await inbox("inbox-member")).toEqual([])
+      expect(await inbox("inbox-member", { body: { action: "markRead", notificationId: items[0].id } })).toBe(false)
+    } finally {
+      await pg.exec("ROLLBACK")
+    }
   })
 
   it("allows verified team members to enroll their own device on the configured preview origin", async () => {

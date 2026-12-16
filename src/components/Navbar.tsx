@@ -1,5 +1,4 @@
 import { SubmissionsCount } from "@/components/SubmissionsCount"
-import { canUseNotifications } from "@/api/notifications"
 import { useNotificationsUnreadCount } from "@/hooks/useNotificationsUnreadCount"
 import { useId, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -11,7 +10,6 @@ import { Bell, Inbox, LayoutDashboard, LogOut, Settings, UsersRound } from "luci
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { StatusDot } from "@/components/ui/status-dot"
 import { ThemeToggle } from "@/components/ThemeToggle"
 import {
   DropdownMenu,
@@ -55,8 +53,7 @@ export function Navbar({
   const switching = useRef(false)
   const navigate = useNavigate()
   const selectedTeam = teams.find((team) => team.id === profile.activeTeamId) ?? teams[0]
-  const notificationsEnabled = canUseNotifications(user.id)
-  const unreadNotifications = useNotificationsUnreadCount(user.id, notificationsEnabled)
+  const unreadNotifications = useNotificationsUnreadCount(user.id)
   const switchTeam = async (value: string) => {
     const teamId = Number(value)
     if (switching.current || teamId === selectedTeam?.id || !teams.some((team) => team.id === teamId)) return
@@ -82,16 +79,16 @@ export function Navbar({
 
         <div className="flex items-center gap-2">
           <ThemeToggle compact />
-          {notificationsEnabled ? (
-            <Button asChild variant="ghost" size="icon" className="h-10 w-10" aria-label={unreadNotifications ? `Open notifications, ${unreadNotifications} unread` : "Open notifications"}>
-              <Link to="/notifications">
-                <span className="relative inline-flex" aria-hidden="true">
-                  <Bell className="size-4" />
-                  {unreadNotifications ? <StatusDot className="absolute -top-0.5 -right-0.5" /> : null}
+          <Button asChild variant="ghost" size="icon" className="relative h-10 w-10" aria-label={unreadNotifications ? `Open notifications, ${unreadNotifications} unread` : "Open notifications"}>
+            <Link to="/notifications">
+              <Bell className="size-4" aria-hidden="true" />
+              {unreadNotifications ? (
+                <span aria-hidden="true" className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-0.5 text-[10px] font-semibold tabular-nums text-white">
+                  {unreadNotifications > 99 ? "99+" : unreadNotifications}
                 </span>
-              </Link>
-            </Button>
-          ) : null}
+              ) : null}
+            </Link>
+          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="h-10 gap-2 px-2" aria-label="Open user menu">
