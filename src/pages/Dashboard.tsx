@@ -3,7 +3,8 @@ import { useNewSubmissionsCount } from "@/hooks/useNewSubmissionsCount"
 import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
-import { BookOpenCheck, Inbox, Plus, Search, SlidersHorizontal, X } from "lucide-react"
+import { AlarmClock, BookOpenCheck, Inbox, Plus, Search, SlidersHorizontal, X } from "lucide-react"
+import { Switch } from "radix-ui"
 
 import { useWorkspace } from "@/hooks/useWorkspace"
 import { AssignmentCard } from "@/components/AssignmentCard"
@@ -29,6 +30,7 @@ import { uploadAssignmentFileSelection } from "@/lib/assignment-file-uploads"
 import { assignmentStatuses, getAssignmentStatusLabel } from "@/lib/assignment-status"
 import { assignmentTypes, normalizeAssignmentType } from "@/lib/assignment-types"
 import { defaultDashboardFilters, matchesDashboardFilters } from "@/lib/dashboard-preferences"
+import { deadlineUrgencyStyle, getDeadlineUrgency } from "@/lib/deadline-urgency"
 import type {
   Assignment,
   AssignmentFileUpload,
@@ -168,6 +170,7 @@ export function Dashboard({
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [workloadView, setWorkloadView] = useState<"mine" | "team">("mine")
+  const [deadlinesOpen, setDeadlinesOpen] = useState(false)
   const [activeTeamId, setActiveTeamId] = useState<number | null>(profile.activeTeamId)
   useEffect(() => { setActiveTeamId(profile.activeTeamId) }, [profile.activeTeamId])
   const actorName = getActorName(user)
@@ -219,25 +222,22 @@ export function Dashboard({
         .sort((a, b) => compareAssignments(a, b, sortField, sortDirection)),
     [assignments, filters, searchQuery, sortDirection, sortField, user.id, workloadView],
   )
-  const personalStats = useMemo(() => {
-    const mine = assignments.filter((assignment) => assignment.assigneeUserId === user.id)
-    const today = new Date().toISOString().slice(0, 10)
-    return {
-      assigned: mine.length,
-      dueToday: mine.filter((assignment) => assignment.dueDate === today && assignment.status !== "completed").length,
-      overdue: mine.filter((assignment) => assignment.dueDate && assignment.dueDate < today && assignment.status !== "completed").length,
-      ongoing: mine.filter((assignment) => assignment.status === "ongoing").length,
-      awaitingReview: mine.filter((assignment) => assignment.reviewState === "awaiting-review").length,
-      completed: mine.filter((assignment) => assignment.status === "completed").length,
-    }
-  }, [assignments, user.id])
   const upcomingDeadlines = useMemo(
     () => [...assignments]
-      .filter((assignment) => assignment.dueDate && assignment.status !== "completed" && (workloadView === "team" || assignment.assigneeUserId === user.id))
-      .sort((a, b) => `${a.dueDate}${a.dueTime ?? ""}`.localeCompare(`${b.dueDate}${b.dueTime ?? ""}`))
-      .slice(0, 6),
+      .filter((assignment): assignment is Assignment & { dueDate: string } => (
+        Boolean(assignment.dueDate)
+        && assignment.status !== "completed"
+        && (workloadView === "team" || assignment.assigneeUserId === user.id)
+      ))
+      .sort((a, b) => (getDeadlineTime(a) ?? Number.POSITIVE_INFINITY) - (getDeadlineTime(b) ?? Number.POSITIVE_INFINITY))
+      .slice(0, 6)
+      .map((assignment) => ({
+        assignment,
+        urgency: getDeadlineUrgency(assignment.dueDate, assignment.dueTime),
+      })),
     [assignments, user.id, workloadView],
   )
+  const nearestDeadline = upcomingDeadlines[0] ?? null
   const activeFilters = getActiveFilters(filters)
   const activeFilterCount = activeFilters.length
 
@@ -310,32 +310,53 @@ export function Dashboard({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Assignment workload view">
-          <Button type="button" variant={workloadView === "mine" ? "default" : "outline"} onClick={() => setWorkloadView("mine")}>My assignments</Button>
-          <Button type="button" variant={workloadView === "team" ? "default" : "outline"} onClick={() => setWorkloadView("team")}>Team assignments</Button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className={`text-sm ${workloadView === "mine" ? "font-medium text-foreground" : "text-muted-foreground"}`}>My assignments</span>
+            <Switch.Root
+              checked={workloadView === "team"}
+              onCheckedChange={(checked) => setWorkloadView(checked ? "team" : "mine")}
+              aria-label="Show team assignments"
+              className="inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border bg-muted p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+            >
+              <Switch.Thumb className="block h-4 w-4 rounded-full bg-card shadow-sm data-[state=checked]:translate-x-5 motion-safe:transition-transform" />
+            </Switch.Root>
+            <span className={`text-sm ${workloadView === "team" ? "font-medium text-foreground" : "text-muted-foreground"}`}>Team assignments</span>
+          </div>
+          {nearestDeadline ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="rounded-full"
+              aria-expanded={deadlinesOpen}
+              aria-controls="upcoming-deadlines"
+              aria-label={deadlinesOpen ? "Hide deadlines" : "Show deadlines"}
+              onClick={() => setDeadlinesOpen((open) => !open)}
+              style={deadlineUrgencyStyle(nearestDeadline.urgency.closeness)}
+            >
+              <AlarmClock className="h-4 w-4" />
+            </Button>
+          ) : null}
         </div>
-        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            ["Assigned to me", personalStats.assigned],
-            ["Due today", personalStats.dueToday],
-            ["Overdue", personalStats.overdue],
-            ["In progress", personalStats.ongoing],
-            ["Awaiting review", personalStats.awaitingReview],
-            ["Completed", personalStats.completed],
-          ].map(([label, value]) => (
-            <Card key={String(label)}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold">{value}</p></CardContent></Card>
-          ))}
-        </div>
-        {upcomingDeadlines.length > 0 ? (
-          <Card>
+        {deadlinesOpen && upcomingDeadlines.length > 0 ? (
+          <Card id="upcoming-deadlines">
             <CardContent className="grid gap-2 p-4">
-              <h2 className="text-sm font-medium">Upcoming deadlines</h2>
-              {upcomingDeadlines.map((assignment) => (
-                <Link key={assignment.id} to={`/assignments/${assignment.id}`} className="flex items-center justify-between gap-3 text-sm">
-                  <span>{assignment.title}</span>
-                  <span className="text-muted-foreground">{assignment.dueDate}{assignment.dueTime ? ` · ${assignment.dueTime}` : ""}</span>
-                </Link>
-              ))}
+              <h2 className="text-sm font-medium">Deadlines</h2>
+              {upcomingDeadlines.map(({ assignment, urgency }) => {
+                const tone = deadlineUrgencyStyle(urgency.closeness)
+                return (
+                  <Link
+                    key={assignment.id}
+                    to={`/assignments/${assignment.id}`}
+                    className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
+                    style={{ backgroundColor: tone.backgroundColor, borderColor: tone.borderColor }}
+                  >
+                    <span className="font-medium text-foreground">{assignment.title}</span>
+                    <span className="shrink-0 font-medium" style={{ color: tone.color }}>{urgency.label}</span>
+                  </Link>
+                )
+              })}
             </CardContent>
           </Card>
         ) : null}

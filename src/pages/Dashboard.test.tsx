@@ -86,6 +86,43 @@ describe("Dashboard state precedence", () => {
     expect(screen.getByRole("button", { name: "Remove Ongoing filter" })).toBeVisible()
     expect(screen.getByLabelText("2 active filters")).toBeVisible()
   })
+
+  it("switches workload and reveals relative deadline labels from an alarm", async () => {
+    teamState.teams = [{ id: 1, name: "Research Team", role: "admin", memberCount: 1 }]
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const dueDate = [
+      tomorrow.getFullYear(),
+      String(tomorrow.getMonth() + 1).padStart(2, "0"),
+      String(tomorrow.getDate()).padStart(2, "0"),
+    ].join("-")
+    assignmentState.assignments = [
+      { id: 4, title: "Proposal draft", category: "Assignment", priority: "high", status: "ongoing", dueDate, dueTime: "18:00", assigneeUserId: "someone-else" },
+      { id: 5, title: "My draft", category: "Assignment", priority: "low", status: "ongoing", dueDate: null, dueTime: null, assigneeUserId: "u1" },
+    ]
+    const { user } = renderWithRouter(<Dashboard user={{ id: "u1", email: "u@example.com", displayName: null }} onSignOut={vi.fn()} />, { workspaceUser: { id: "u1", email: "u@example.com", displayName: null } })
+
+    expect(screen.queryByText("Assigned to me")).not.toBeInTheDocument()
+    expect(screen.queryByText("Awaiting review")).not.toBeInTheDocument()
+    const workload = await screen.findByRole("switch", { name: "Show team assignments" })
+    await waitFor(() => expect(workload).toBeChecked())
+    expect(screen.getByText("Proposal draft")).toBeVisible()
+    expect(screen.queryByText(dueDate)).not.toBeInTheDocument()
+    expect(screen.queryByText("Due tomorrow")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Show deadlines" }))
+    expect(screen.getByRole("button", { name: "Hide deadlines" })).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("heading", { name: "Deadlines" })).toBeVisible()
+    expect(screen.getByText("Due tomorrow")).toBeVisible()
+
+    await user.click(screen.getByRole("button", { name: "Hide deadlines" }))
+    expect(screen.queryByText("Due tomorrow")).not.toBeInTheDocument()
+
+    await user.click(workload)
+    expect(workload).not.toBeChecked()
+    expect(screen.queryByText("Proposal draft")).not.toBeInTheDocument()
+    expect(screen.getByText("My draft")).toBeVisible()
+  })
 })
 
 const authUser = { id: "u1", email: "u@example.com", displayName: null }
