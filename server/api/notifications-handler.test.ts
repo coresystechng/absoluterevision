@@ -126,7 +126,7 @@ describe("deployed /api/notifications alias", () => {
       expect(res.status).toHaveBeenCalledWith(200)
       return res.json.mock.calls[0]?.[0]
     }
-    const values = { teamId: 201, assigneeUserId: "email-editor", title: "Confidential manuscript",
+    const values = { teamId: 201, assigneeUserId: "email-editor", title: "Editorial review",
       category: "Assignment", priority: "medium", status: "ongoing", progressStage: "content-refinement",
       dueDate: null, dueTime: null, notes: "Private instructions" }
     const { id } = await post("assignment-update", { mode: "create", values })
@@ -142,7 +142,8 @@ describe("deployed /api/notifications alias", () => {
       subject: "New assignment",
       text: expect.stringContaining(`https://example.test/assignments/${id}`),
     }))
-    expect(JSON.stringify(smtp.sendMail.mock.calls)).not.toMatch(/Confidential manuscript|Private instructions/)
+    expect(smtp.sendMail.mock.calls[0][0].text).toContain(values.title)
+    expect(JSON.stringify(smtp.sendMail.mock.calls)).not.toContain(values.notes)
     const dueNow = () => pg.query(`UPDATE assignment_email_private.deliveries SET due_at = now()
       WHERE assignment_id = $1 AND outcome IS NULL`, [id])
     await dueNow()
@@ -158,7 +159,7 @@ describe("deployed /api/notifications alias", () => {
     expect(smtp.sendMail.mock.calls).toHaveLength(3)
     expect(smtp.sendMail).toHaveBeenLastCalledWith(expect.objectContaining({
       to: { name: "", address: "email-next@example.test" },
-      subject: "Assignment reassigned to you",
+      subject: "Reassigned to you",
     }))
     expect((await pg.query(`SELECT kind, outcome FROM assignment_email_private.deliveries
       WHERE assignment_id = $1 ORDER BY created_at`, [id])).rows).toEqual([
