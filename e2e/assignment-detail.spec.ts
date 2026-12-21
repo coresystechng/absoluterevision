@@ -6,8 +6,8 @@ const timestamp = "2026-10-12T10:00:00Z"
 const assignment = {
   id: 42, trackingCode: "", userId: "owner", teamId: 1, teamName: "Editorial", currentUserRole: "admin",
   assigneeUserId: "owner", assigneeName: "Owner", assigneeEmail: "owner@example.com", title: "Research brief",
-  category: "Assignment", priority: "high", status: "ongoing", progressStage: "humaned", dueDate: null,
-  dueTime: null, progress: 30, notes: null, createdAt: timestamp, updatedAt: timestamp,
+  category: "Assignment", priority: "high", status: "ongoing", progressStage: "content-refinement", dueDate: null,
+  dueTime: null, progress: 60, notes: null, createdAt: timestamp, updatedAt: timestamp,
 }
 
 test("assignment actions and document preview fit the viewport", async ({ page }, testInfo) => {

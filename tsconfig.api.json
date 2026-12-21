@@ -15,5 +15,6 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node"]
   },
-  "include": ["api/**/*.ts", "server/**/*.ts", "shared/**/*.ts"]
+  "include": ["api/**/*.ts", "server/**/*.ts", "shared/**/*.ts"],
+  "exclude": ["**/*.test.ts"]
 }

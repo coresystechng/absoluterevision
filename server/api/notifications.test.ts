@@ -273,15 +273,15 @@ describe("private Notifbox PostgreSQL adapter", () => {
   it("serves progress changes, combined changes, and titles for existing status notifications", async () => {
     await trustedAssignmentMutation(`
       INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
-      INSERT INTO assignments (id, team_id, status, category) VALUES
-        (101, 1, 'not-started', 'Design'), (102, 2, 'ongoing', 'Assignment');
+      INSERT INTO assignments (id, team_id, status, category, progress_stage) VALUES
+        (101, 1, 'not-started', 'Design', 'concept-development'), (102, 2, 'ongoing', 'Assignment', 'brief-analysis');
       SELECT notifbox_private.publish_notification(
         'intake/owner', 'assignment.status-changed:101:legacy', 'assignment.status-changed',
         'Assignment status changed', 'Not Started', ARRAY['owner']
       );
       UPDATE notifbox_private.notifications SET source_assignment_id = 101, source_assignment_team_id = 1;
-      UPDATE assignments SET progress_stage = 'concept' WHERE id = 101;
-      UPDATE assignments SET progress_stage = 'drafts', status = 'ongoing' WHERE id = 101;
+      UPDATE assignments SET progress_stage = 'concept-development' WHERE id = 101;
+      UPDATE assignments SET progress_stage = 'draft-design', status = 'ongoing' WHERE id = 101;
       UPDATE assignments SET progress_stage = 'grammar-check' WHERE id = 102;
       UPDATE assignments SET progress_stage = 'main-design', title = 'New design brief' WHERE id = 101;
     `)
@@ -291,10 +291,10 @@ describe("private Notifbox PostgreSQL adapter", () => {
     expect(events).toMatchObject([
       {
         type: "assignment.progress-changed", title: "New design brief",
-        body: "Progress: Drafts → Main Design\nTitle: Research brief → New design brief",
+        body: "Progress: Draft Design → Main Design\nTitle: Research brief → New design brief",
         eventKey: expect.stringMatching(/^assignment\.progress-changed:101:/),
       },
-      { type: "assignment.status-changed", title: "New design brief", body: "Status: Not Started → Ongoing\nProgress: Concept → Drafts" },
+      { type: "assignment.status-changed", title: "New design brief", body: "Status: Not Started → Ongoing\nProgress: Concept Development → Draft Design" },
       { type: "assignment.status-changed", title: "New design brief", body: "Not Started" },
     ])
     expect(await inbox.getUnreadCount(scope)).toBe(3)
@@ -303,9 +303,9 @@ describe("private Notifbox PostgreSQL adapter", () => {
   it("records one details alert per update and limits the historical data to the owner's teams", async () => {
     await trustedAssignmentMutation(`
       INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
-      INSERT INTO assignments (id, team_id, status, title, category) VALUES
-        (101, 1, 'ongoing', 'Original', 'writing'),
-        (102, 2, 'not-started', 'Restricted title', 'Assignment');
+      INSERT INTO assignments (id, team_id, status, title, category, progress_stage) VALUES
+        (101, 1, 'ongoing', 'Original', 'writing', 'brief-analysis'),
+        (102, 2, 'not-started', 'Restricted title', 'Assignment', 'brief-analysis');
       UPDATE assignments SET category = 'Copywriting', assignee_user_id = 'owner' WHERE id = 101;
       UPDATE assignments SET updated_at = NOW(), title = 'Original' WHERE id = 101;
       UPDATE assignments SET notes = 'intake notes' WHERE id = 102;
@@ -325,7 +325,7 @@ describe("private Notifbox PostgreSQL adapter", () => {
       },
       {
         type: "assignment.status-changed", title: "Revised",
-        body: "Status: Ongoing → Completed\nProgress: AI Draft → Final Review\nDeadline: 2026-12-18 13:45 → 2026-12-18 16:30",
+        body: "Status: Ongoing → Completed\nProgress: Brief Analysis → Final Review\nDeadline: 2026-12-18 13:45 → 2026-12-18 16:30",
       },
       {
         type: "assignment.reassigned", title: "Revised",

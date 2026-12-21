@@ -8,7 +8,7 @@ import type { Assignment } from "@/types"
 
 vi.mock("@/components/AssignmentDialog", () => ({ AssignmentDialog: () => null }))
 
-const assignment: Assignment = { id: 42, trackingCode: "code", userId: "u", teamId: 1, teamName: "Team", currentUserRole: "admin", assigneeUserId: "u", assigneeName: "User", assigneeEmail: "u@example.com", title: "Research brief", category: "Assignment", priority: "high", status: "ongoing", progressStage: "humaned", dueDate: null, dueTime: null, progress: 30, notes: "Notes", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }
+const assignment: Assignment = { id: 42, trackingCode: "code", userId: "u", teamId: 1, teamName: "Team", currentUserRole: "admin", assigneeUserId: "u", assigneeName: "User", assigneeEmail: "u@example.com", title: "Research brief", category: "Assignment", priority: "high", status: "ongoing", progressStage: "content-refinement", dueDate: null, dueTime: null, progress: 60, notes: "Notes", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }
 
 function renderCard() {
   return renderWithRouter(<Routes><Route path="/" element={<AssignmentCard assignment={assignment} onUpdate={vi.fn()} onDelete={vi.fn()} />} /><Route path="/assignments/:id" element={<h1>Assignment destination</h1>} /></Routes>)

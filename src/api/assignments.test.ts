@@ -52,10 +52,10 @@ function assignmentRow(overrides: Record<string, unknown> = {}) {
     category: "Assignment",
     priority: "medium",
     status: "ongoing",
-    progress_stage: "humaned",
+    progress_stage: "content-refinement",
     due_date: null,
     due_time: null,
-    progress: 30,
+    progress: 60,
     notes: null,
     created_at: "2026-07-01T10:00:00.000Z",
     updated_at: "2026-07-01T10:00:00.000Z",
@@ -127,23 +127,23 @@ describe("assignment access control", () => {
     expect(assignmentRequest).not.toHaveBeenCalled()
   })
 
-  it("maps an admin completed status update to final progress", async () => {
+  it("maps an admin completed status update to 100% without forcing the final stage", async () => {
     const listener = vi.fn()
     window.addEventListener(notificationsChangedEvent, listener, { once: true })
     dbMocks.query
       .mockResolvedValueOnce([assignmentRow()])
       .mockResolvedValueOnce([
-        assignmentRow({ status: "completed", progress_stage: "final-review", progress: 100 }),
+        assignmentRow({ status: "completed", progress_stage: "content-refinement", progress: 100 }),
       ])
       .mockResolvedValueOnce([])
 
     const assignment = await updateStatus("admin-user", 42, "completed", "Admin")
 
-    expectWrite({ id: 42, mode: "status", values: { status: "completed", progressStage: "final-review", progress: 100 } })
+    expectWrite({ id: 42, mode: "status", values: { status: "completed", progressStage: "content-refinement", progress: 100 } })
     expect(listener).toHaveBeenCalledOnce()
     expect(assignment).toMatchObject({
       status: "completed",
-      progressStage: "final-review",
+      progressStage: "content-refinement",
       progress: 100,
     })
   })
@@ -162,7 +162,7 @@ describe("assignment access control", () => {
       title: "Revised research summary",
       category: "Assignment",
       status: "ongoing",
-      progressStage: "humaned",
+      progressStage: "content-refinement",
     })).resolves.toMatchObject({ title: "Revised research summary" })
     expectWrite({ id: 42, mode: "edit", values: { title: "Revised research summary", teamId: 7, assigneeUserId: "assigned-user" } })
     expect(listener).toHaveBeenCalledOnce()
@@ -172,21 +172,21 @@ describe("assignment access control", () => {
     const listener = vi.fn()
     window.addEventListener(notificationsChangedEvent, listener, { once: true })
     dbMocks.query
-      .mockResolvedValueOnce([assignmentRow({ category: "Design", progress_stage: "drafts" })])
+      .mockResolvedValueOnce([assignmentRow({ category: "Design", progress_stage: "draft-design", progress: 30 })])
       .mockResolvedValueOnce([
-        assignmentRow({ category: "Design", progress_stage: "feedback", progress: 60 }),
+        assignmentRow({ category: "Design", progress_stage: "main-design", progress: 55 }),
       ])
       .mockResolvedValueOnce([])
 
-    const assignment = await updateProgressStage("admin-user", 42, "feedback", "Admin")
+    const assignment = await updateProgressStage("admin-user", 42, "main-design", "Admin")
 
-    expectWrite({ id: 42, mode: "progress", values: { status: "ongoing", progressStage: "feedback", progress: 60 } })
+    expectWrite({ id: 42, mode: "progress", values: { status: "ongoing", progressStage: "main-design", progress: 55 } })
     expect(listener).toHaveBeenCalledOnce()
     expect(assignment).toMatchObject({
       category: "Design",
       status: "ongoing",
-      progressStage: "feedback",
-      progress: 60,
+      progressStage: "main-design",
+      progress: 55,
     })
   })
 

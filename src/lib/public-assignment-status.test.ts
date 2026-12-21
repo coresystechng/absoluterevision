@@ -13,23 +13,28 @@ describe("public tracking helpers", () => {
     expect(getPublicStatusLabel("completed")).toBe("Completed")
   })
 
-  it("exposes the six client-friendly stage labels", () => {
+  it("exposes client-friendly stage labels for every workflow", () => {
     expect(getPublicProgressStages("Assignment").map((stage) => stage.label)).toEqual([
-      "Initial draft", "Expert editing", "Grammar check", "Plagiarism check", "Formatting", "Final quality check",
+      "Reviewing requirements", "Research and preparation", "Content development", "Content refinement", "Citation review",
+      "Language review", "Originality review", "Document formatting", "Final quality check",
     ])
     expect(getPublicProgressStages("Design").map((stage) => stage.label)).toEqual([
-      "Concept", "Drafts", "Main design", "Feedback", "Clean up", "Final review",
+      "Reviewing design requirements", "Concept development", "Initial design", "Design development",
+      "Visual refinement", "Design revisions", "Preparing final artwork", "Final quality check",
     ])
-    expect(getPublicStageDetails("Design", "final-review").progress).toBe(90)
+    expect(getPublicStageDetails("Design", "export-quality-check").progress).toBe(95)
+    expect(getPublicStageDetails("Assignment", "drafting").description).toMatch(/being written/i)
+    expect(getPublicStageDetails("Assignment", "drafting").nextLabel).toBe("Content refinement")
   })
 
   it("derives milestone boundaries and calculated progress", () => {
     expect(getPublicMilestones({ category: "Assignment", status: "not-started", progressStage: "humaned" }).every((item) => item.state === "upcoming")).toBe(true)
-    expect(getPublicMilestones({ category: "Assignment", status: "ongoing", progressStage: "ai-draft" })[0].state).toBe("current")
-    expect(getPublicMilestones({ category: "Design", status: "ongoing", progressStage: "drafts" }).slice(0, 2).map((item) => item.state)).toEqual(["complete", "current"])
-    expect(getPublicMilestones({ category: "Assignment", status: "completed", progressStage: "ai-draft" }).every((item) => item.state === "complete")).toBe(true)
+    expect(getPublicMilestones({ category: "Assignment", status: "ongoing", progressStage: "brief-analysis" })[0].state).toBe("current")
+    expect(getPublicMilestones({ category: "Design", status: "ongoing", progressStage: "draft-design" }).slice(0, 3).map((item) => item.state)).toEqual(["complete", "complete", "current"])
+    expect(getPublicMilestones({ category: "Assignment", status: "completed", progressStage: "drafting" }).every((item) => item.state === "complete")).toBe(true)
     expect(getPublicProgress("Assignment", "not-started", "humaned")).toBe(0)
     expect(getPublicProgress("Design", "completed", "feedback")).toBe(100)
+    expect(getPublicProgress("Dissertation", "ongoing", "ai-draft", 15)).toBe(15)
   })
 
   it("formats null due dates safely", () => {

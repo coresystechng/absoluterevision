@@ -13,7 +13,8 @@ function row(overrides: Record<string, unknown> = {}) {
     tracking_code: code,
     category: "Assignment",
     status: "ongoing",
-    progress_stage: "humaned",
+    progress_stage: "content-refinement",
+    progress: 60,
     due_date: "2026-08-20",
     updated_at: "2026-08-01T10:00:00.000Z",
     ...overrides,
@@ -51,25 +52,32 @@ describe("public assignment status", () => {
   })
 
   it("maps terminal and legacy values while calculating progress", async () => {
-    db.query.mockResolvedValueOnce([row({ status: "completed", progress_stage: "humaned" })])
-      .mockResolvedValueOnce([row({ status: "legacy", progress_stage: "legacy" })])
-    await expect(getPublicAssignmentStatus(reference, accessCode)).resolves.toMatchObject({ status: "completed", progress: 100, progressStage: "humaned" })
-    await expect(getPublicAssignmentStatus(reference, accessCode)).resolves.toMatchObject({ status: "not-started", progress: 0, progressStage: "ai-draft" })
+    db.query.mockResolvedValueOnce([row({ status: "completed", progress_stage: "content-refinement" })])
+      .mockResolvedValueOnce([row({ status: "legacy", progress_stage: "legacy", progress: 20 })])
+    await expect(getPublicAssignmentStatus(reference, accessCode)).resolves.toMatchObject({ status: "completed", progress: 100, progressStage: "content-refinement" })
+    await expect(getPublicAssignmentStatus(reference, accessCode)).resolves.toMatchObject({ status: "not-started", progress: 0, progressStage: "legacy" })
   })
 
-  it("maps Design stages and percentages by workflow position", async () => {
-    db.query.mockResolvedValue([row({ category: "Design", progress_stage: "grammar-check" })])
+  it("keeps Design stages on the Design workflow", async () => {
+    db.query.mockResolvedValue([row({ category: "Design", progress_stage: "main-design", progress: 55 })])
     await expect(getPublicAssignmentStatus(reference, accessCode)).resolves.toMatchObject({
       category: "Design",
       progressStage: "main-design",
-      progress: 45,
+      progress: 55,
     })
+  })
+
+  it("maps unambiguous Assignment legacy stages and retains ambiguous Dissertation progress", async () => {
+    db.query.mockResolvedValueOnce([row({ progress_stage: "humaned", progress: 30 })])
+      .mockResolvedValueOnce([row({ category: "Dissertation", progress_stage: "humaned", progress: 30 })])
+    await expect(getPublicAssignmentStatus(reference, accessCode)).resolves.toMatchObject({ progressStage: "content-refinement", progress: 60 })
+    await expect(getPublicAssignmentStatus(reference, accessCode)).resolves.toMatchObject({ progressStage: "humaned", progress: 30 })
   })
 
   it("serializes date-only values and returns exactly seven safe keys", async () => {
     db.query.mockResolvedValue([row({ category: "unknown", due_date: new Date("2026-08-20T23:00:00.000Z"), updated_at: new Date("2026-08-01T10:00:00.000Z") })])
     const result = await getPublicAssignmentStatus(reference, accessCode)
-    expect(result).toEqual({ reference, category: null, status: "ongoing", progressStage: "humaned", progress: 30, dueDate: "2026-08-20" })
+    expect(result).toEqual({ reference, category: null, status: "ongoing", progressStage: "content-refinement", progress: 60, dueDate: "2026-08-20" })
     expect(Object.keys(result ?? {})).toEqual(["reference", "category", "status", "progressStage", "progress", "dueDate"])
     expect(result).not.toHaveProperty("id")
     expect(result).not.toHaveProperty("title")

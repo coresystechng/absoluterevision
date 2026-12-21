@@ -241,26 +241,20 @@ export function initFilesDb() {
     await query("CREATE INDEX IF NOT EXISTS team_memberships_team_id_idx ON team_memberships(team_id)")
     await query("CREATE INDEX IF NOT EXISTS assignments_team_id_idx ON assignments(team_id)")
     await query("CREATE INDEX IF NOT EXISTS assignments_assignee_user_id_idx ON assignments(assignee_user_id)")
-    await query(`
-      UPDATE assignments
-      SET progress_stage = CASE progress_stage
-        WHEN 'ai-draft' THEN 'concept'
-        WHEN 'humaned' THEN 'drafts'
-        WHEN 'grammar-check' THEN 'main-design'
-        WHEN 'plagiarism-check' THEN 'feedback'
-        WHEN 'text-format' THEN 'clean-up'
-        ELSE 'final-review'
-      END
-      WHERE category = 'Design'
-        AND progress_stage IN (
-          'ai-draft',
-          'humaned',
-          'grammar-check',
-          'plagiarism-check',
-          'text-format',
-          'final-review'
-        )
-    `)
+    await query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`)
+    await query(`CREATE TABLE IF NOT EXISTS assignment_workflow_migration_backup (
+      migration_id TEXT NOT NULL,
+      assignment_id INTEGER NOT NULL,
+      category TEXT,
+      status TEXT NOT NULL,
+      progress_stage TEXT NOT NULL,
+      progress INTEGER NOT NULL,
+      updated_at TIMESTAMPTZ,
+      PRIMARY KEY (migration_id, assignment_id)
+    )`)
   })().catch((error) => {
     initPromise = null
     throw error

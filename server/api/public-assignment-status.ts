@@ -1,9 +1,7 @@
 import { initFilesDb, query } from "./db.js"
 import {
-  getWorkflowStage,
   isAssignmentType,
-  normalizeWorkflowStage,
-  type AssignmentProgressStage,
+  resolveAssignmentProgress,
   type AssignmentType,
 } from "../../shared/assignment-workflows.js"
 
@@ -11,7 +9,7 @@ export type PublicAssignmentStatus = {
   reference: string
   category: AssignmentType | null
   status: "not-started" | "ongoing" | "completed"
-  progressStage: AssignmentProgressStage
+  progressStage: string
   progress: number
   dueDate: string | null
 }
@@ -21,6 +19,7 @@ type PublicAssignmentRow = {
   category: string | null
   status: string
   progress_stage: string | null
+  progress: number | null
   due_date: Date | string | null
 }
 
@@ -60,17 +59,18 @@ function mapRow(row: PublicAssignmentRow): PublicAssignmentStatus {
   const status = normalizeStatus(row.status)
   const category = isAssignmentType(row.category) ? row.category : null
   const workflowType = category ?? "Assignment"
-  const progressStage = normalizeWorkflowStage(workflowType, row.progress_stage)
+  const resolved = resolveAssignmentProgress({
+    type: workflowType,
+    status,
+    stage: row.progress_stage,
+    recordedProgress: row.progress ?? 0,
+  })
   return {
     reference: `AR-${row.tracking_code.slice(-6)}`,
     category,
     status,
-    progressStage,
-    progress: status === "completed"
-      ? 100
-      : status === "not-started"
-        ? 0
-        : getWorkflowStage(workflowType, progressStage).progress,
+    progressStage: resolved.legacy ? (row.progress_stage ?? resolved.stage) : resolved.stage,
+    progress: resolved.progress,
     dueDate: toDateOnly(row.due_date),
   }
 }
@@ -81,7 +81,7 @@ export async function getPublicAssignmentStatus(reference: string | null | undef
 
   await initFilesDb()
   const rows = await query<PublicAssignmentRow>(
-    `SELECT tracking_code, category, status, progress_stage, due_date
+    `SELECT tracking_code, category, status, progress_stage, progress, due_date
      FROM assignments
      WHERE tracking_code = $1
      LIMIT 1`,

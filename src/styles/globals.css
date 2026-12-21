@@ -67,6 +67,12 @@
   --neutral-foreground: #4f5b54;
   --neutral-background: #e2e4dc;
   --neutral-border: #7c877f;
+  --purple-foreground: #5b3d6e;
+  --purple-background: #eadff0;
+  --purple-border: #8a6a9a;
+  --near-complete-foreground: #2f6d45;
+  --near-complete-background: #dcefe3;
+  --near-complete-border: #6a9a78;
   --chart-1: #355f4b;
   --chart-2: #b86f45;
   --chart-3: #52758a;
@@ -121,6 +127,12 @@
   --neutral-foreground: #c7d0ca;
   --neutral-background: #29312d;
   --neutral-border: #68766e;
+  --purple-foreground: #e0c6ee;
+  --purple-background: #32243a;
+  --purple-border: #8d719c;
+  --near-complete-foreground: #b7e0c4;
+  --near-complete-background: #1d3326;
+  --near-complete-border: #6a9a78;
   --chart-1: #9fc3a5;
   --chart-2: #dc8a5f;
   --chart-3: #79a8bb;
@@ -177,6 +189,12 @@
   --color-neutral-foreground: var(--neutral-foreground);
   --color-neutral-background: var(--neutral-background);
   --color-neutral-border: var(--neutral-border);
+  --color-purple-foreground: var(--purple-foreground);
+  --color-purple-background: var(--purple-background);
+  --color-purple-border: var(--purple-border);
+  --color-near-complete-foreground: var(--near-complete-foreground);
+  --color-near-complete-background: var(--near-complete-background);
+  --color-near-complete-border: var(--near-complete-border);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

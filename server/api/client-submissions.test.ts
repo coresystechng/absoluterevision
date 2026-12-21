@@ -242,7 +242,7 @@ describe("client submissions on PostgreSQL", () => {
     expect(ids[0]).toBe(ids[1])
     const assignments = await pg.query<{ id: number; progress_stage: string; notes: string; assignee_user_id: string }>("SELECT * FROM assignments")
     expect(assignments.rows).toHaveLength(1)
-    expect(assignments.rows[0]).toMatchObject({ progress_stage: "concept", assignee_user_id: "member" })
+    expect(assignments.rows[0]).toMatchObject({ progress_stage: "brief-analysis", assignee_user_id: "member" })
     expect(assignments.rows[0].notes).toContain("client@example.com")
     const files = await pg.query<{ category: string }>("SELECT * FROM assignment_files")
     expect(files.rows).toHaveLength(2)

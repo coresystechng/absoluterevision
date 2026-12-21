@@ -77,7 +77,7 @@ describe("deployed /api/notifications alias", () => {
       return res.json.mock.calls[0]?.[0] as { id: number | null }
     }
     const values = { teamId: 101, assigneeUserId: "member", title: "History project", category: "Assignment",
-      priority: "high", status: "ongoing", progressStage: "humaned", dueDate: "2027-02-03", dueTime: "15:45", notes: null }
+      priority: "high", status: "ongoing", progressStage: "content-refinement", dueDate: "2027-02-03", dueTime: "15:45", notes: null }
     const { id } = await submit("admin", { mode: "create", userId: "member", values })
     expect(id).toBeTypeOf("number")
     expect(await submit("member", { id, mode: "status", values: { status: "completed", progressStage: "final-review" } })).toEqual({ id: null })
@@ -86,7 +86,7 @@ describe("deployed /api/notifications alias", () => {
     expect(await submit("admin", { id, mode: "progress", values: { status: "ongoing", progressStage: "grammar-check", progress: 99 } })).toEqual({ id })
     expect(await submit("admin", { id, mode: "status", values: { status: "completed", progressStage: "grammar-check" } })).toEqual({ id })
     expect((await pg.query("SELECT user_id, assignee_user_id, title, progress, progress_stage FROM assignments WHERE id = $1", [id])).rows)
-      .toEqual([{ user_id: "admin", assignee_user_id: "owner", title: "Revised", progress: 100, progress_stage: "final-review" }])
+      .toEqual([{ user_id: "admin", assignee_user_id: "owner", title: "Revised", progress: 100, progress_stage: "grammar-check" }])
     expect((await pg.query("SELECT type FROM notifbox_private.notifications ORDER BY sequence_id")).rows)
       .toEqual([{ type: "assignment.handoff" }, { type: "assignment.created" }, { type: "assignment.handoff" },
         { type: "assignment.progress-changed" }, { type: "assignment.status-changed" }])
@@ -127,7 +127,7 @@ describe("deployed /api/notifications alias", () => {
       return res.json.mock.calls[0]?.[0]
     }
     const values = { teamId: 201, assigneeUserId: "email-editor", title: "Confidential manuscript",
-      category: "Assignment", priority: "medium", status: "ongoing", progressStage: "humaned",
+      category: "Assignment", priority: "medium", status: "ongoing", progressStage: "content-refinement",
       dueDate: null, dueTime: null, notes: "Private instructions" }
     const { id } = await post("assignment-update", { mode: "create", values })
     expect(smtp.sendMail).not.toHaveBeenCalled()
