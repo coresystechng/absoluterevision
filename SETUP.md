@@ -315,7 +315,15 @@ Verify the scheduled invocations in the Worker dashboard, then create a test ass
 
 Assignment email uses the same server-side Gmail SMTP credentials as client verification. In Vercel Production it uses `WEB_PUSH_ORIGIN` for links unless `ASSIGNMENT_EMAIL_ORIGIN` is set. Set `ASSIGNMENT_EMAIL_ORIGIN` to the canonical HTTPS app origin if you use a different domain or run without browser push. Vercel Preview does not send assignment email. For a live test in a separate environment, set the HTTPS origin explicitly and use a team with an inbox you control.
 
-The current assignee receives an email for a handoff, a deadline, priority or instructions edit, a brief upload, completion, or reopening by another team member. Emails contain an event summary and a sign-in link. The app attempts delivery after the save. The protected daily retention job retries queued mail if the first attempt fails or the browser closes. It reports sent, skipped, failed, and retry counts as `assignmentEmail`.
+The current assignee receives an email for a handoff, a deadline, priority or instructions edit, a brief upload, completion, or reopening by another team member. Emails include the assignment title, applicable deadline in Lagos time, event summary and assignment link. The app attempts delivery after the save. The protected daily retention job retries queued mail if the first attempt fails or the browser closes. It reports sent, skipped, failed, and retry counts as `assignmentEmail`.
+
+### Invitation and submission emails
+
+These use the same Gmail credentials and HTTPS origin as assignment emails and are disabled on Vercel Preview. In team settings, select **Email invitation to this address** to send the recipient a seven-day, single-use token and a link to /sign-up. The token is never placed in the URL. If delivery cannot be confirmed, copy the generated invitation before leaving the page.
+
+New client submissions trigger a best-effort email to the address on the local user record for DROPBOX_OWNER_USER_ID. Maintenance groups newly published submissions into one email per batch. SMTP failures do not roll back inbox publication or trigger automatic retries.
+
+Run `node scripts/preview-emails.mjs` with Node 22.18+ to refresh the local gallery in docs/email-preview/index.html after editing the templates.
 
 ### Dropbox access-token reuse
 

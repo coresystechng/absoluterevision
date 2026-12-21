@@ -30,3 +30,14 @@ it("allows pending invitations to be revoked", async () => {
   await waitFor(() => expect(api.revoke).toHaveBeenCalledWith(12, "5"))
   expect(await screen.findByText("revoked")).toBeVisible()
 })
+
+it("offers manual sharing if an explicitly requested invitation email fails", async () => {
+  api.create.mockResolvedValue({ token: "INV-ABCDEF-123456-7890AB", email: "new@example.com", expiresAt: "2026-10-13T00:00:00Z", emailed: false })
+  render(<SignupInvitations teamId={12} teamName="Research team" />)
+  fireEvent.change(screen.getByLabelText("New user's email"), { target: { value: "new@example.com" } })
+  fireEvent.click(screen.getByLabelText("Email invitation to this address"))
+  fireEvent.click(screen.getByRole("button", { name: "Send invitation" }))
+  expect(await screen.findByText(/Email delivery couldn’t be confirmed/)).toBeVisible()
+  expect(api.create).toHaveBeenCalledWith(12, "new@example.com", true)
+  expect(screen.getByRole("button", { name: "Copy invitation" })).toBeVisible()
+})

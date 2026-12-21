@@ -1,35 +1,15 @@
 import { initFilesDb, query } from "./db.js"
 import { createGmailTransport, gmailSmtpConfiguration, isSingleEmailAddress } from "./gmail-smtp.js"
 
-const emailCopy = {
-  assigned: ["New assignment", "An assignment was assigned to you in Absolute Revision."],
-  reassigned: ["Assignment reassigned to you", "An existing assignment was reassigned to you in Absolute Revision."],
-  updated: ["Assignment details updated", "Important details for one of your assignments changed."],
-  completed: ["Assignment completed", "One of your assignments was marked complete."],
-  reopened: ["Assignment reopened", "One of your completed assignments was reopened."],
-  brief: ["Assignment brief updated", "A brief file was added to one of your assignments."],
-}
+import { assignmentMessage, type AssignmentKind } from "./email-templates.js"
+import { configuredOrigin } from "./transactional-email.js"
 
 type AssignmentEmail = {
   id: string
   leaseToken: string
   assignmentId: number
-  kind: keyof typeof emailCopy
+  kind: AssignmentKind
   attempts: number
-}
-
-function configuredOrigin() {
-  if (process.env.VERCEL_ENV === "preview") return null
-  const configured = process.env.ASSIGNMENT_EMAIL_ORIGIN
-    ?? (process.env.VERCEL_ENV === "production" ? process.env.WEB_PUSH_ORIGIN : undefined)
-  const value = configured?.trim().replace(/\/$/, "")
-  if (!value) return null
-  try {
-    const url = new URL(value)
-    return url.protocol === "https:" && url.origin === value && /^[a-z0-9.-]+$/.test(url.hostname) ? value : null
-  } catch {
-    return null
-  }
 }
 
 type DeliveryScope = { assignmentId: number; actorId: string }
@@ -51,7 +31,8 @@ async function claimEmail(scope?: DeliveryScope) {
 }
 
 async function currentRecipient(job: AssignmentEmail) {
-  const [recipient] = await query<{ email: string }>(`SELECT u.email
+  const [recipient] = await query<{ email: string; title: string; due: string | null }>(`SELECT u.email, a.title,
+      to_char(a.due_date, 'DD Mon YYYY') || COALESCE(to_char(a.due_time, ' · HH24:MI') || ' WAT', '') AS due
     FROM assignment_email_private.deliveries d
     JOIN public.assignments a ON a.id = d.assignment_id AND a.team_id = d.team_id
       AND a.assignee_user_id = d.recipient_user_id
@@ -64,7 +45,7 @@ async function currentRecipient(job: AssignmentEmail) {
           AND f.assignment_id = a.id AND f.category = 'brief' AND f.status = 'ready'
       ))`, [job.id, job.leaseToken])
   const email = recipient?.email.trim()
-  return email && isSingleEmailAddress(email) ? email : null
+  return email && isSingleEmailAddress(email) ? { ...recipient, email } : null
 }
 
 type Outcome = "sent" | "skipped" | "failed" | "retry"
@@ -86,18 +67,14 @@ async function deliverEmail(
   if (!recipient) return "skipped"
   if (job.attempts > 5) return "failed"
 
-  const [subject, body] = emailCopy[job.kind]
-  const link = new URL(`/assignments/${job.assignmentId}`, origin).href
   try {
     const transport = createGmailTransport(smtp, {
       connectionTimeout: 3000, greetingTimeout: 3000, socketTimeout: 4000,
     })
     const result = await transport.sendMail({
       from: smtp.from,
-      to: { name: "", address: recipient },
-      subject,
-      text: `${body}\n\nOpen in AbRev: ${link}`,
-      html: `<html lang="en"><body><p>${body}</p><p><a href="${link}">Open in AbRev</a></p></body></html>`,
+      to: { name: "", address: recipient.email },
+      ...assignmentMessage(origin, job.kind, job.assignmentId, recipient.title, recipient.due),
       messageId: `<abrev-assignment-${job.id}@${new URL(origin).hostname}>`,
     })
     if (result.accepted.length) return "sent"

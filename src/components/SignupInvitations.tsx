@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 
 export function SignupInvitations({ teamId, teamName }: { teamId: number; teamName: string }) {
+  const [sendEmail, setSendEmail] = useState(false)
   const [email, setEmail] = useState("")
   const [generated, setGenerated] = useState<GeneratedSignupInvite | null>(null)
   const [invites, setInvites] = useState<TeamSignupInvite[]>([])
@@ -27,10 +28,10 @@ export function SignupInvitations({ teamId, teamName }: { teamId: number; teamNa
     setPending(true)
     setError("")
     try {
-      const invitation = await createTeamSignupInvite(teamId, email)
+      const invitation = sendEmail ? await createTeamSignupInvite(teamId, email, true) : await createTeamSignupInvite(teamId, email)
       setGenerated(invitation)
       setEmail("")
-      toast.success("Access token generated")
+      toast.success(invitation.emailed ? "Invitation emailed" : "Access token generated")
       const result = await listTeamSignupInvites(teamId)
       setInvites(result.invites)
     } catch (error) { setError(error instanceof Error ? error.message : "Could not generate an access token.") }
@@ -62,11 +63,16 @@ export function SignupInvitations({ teamId, teamName }: { teamId: number; teamNa
           <Label htmlFor="signup-invite-email">New user's email</Label>
           <Input id="signup-invite-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="newuser@example.com" />
         </div>
-        <Button disabled={pending} type="submit">{pending ? "Please wait..." : "Generate access token"}</Button>
+        <Button disabled={pending} type="submit">{pending ? "Please wait..." : sendEmail ? "Send invitation" : "Generate access token"}</Button>
+        <label className="flex items-center gap-2 text-sm sm:col-span-2">
+          <input type="checkbox" checked={sendEmail} disabled={pending} onChange={event => setSendEmail(event.target.checked)} />
+          Email invitation to this address
+        </label>
       </form>
       <p className="text-xs text-muted-foreground">Tokens are tied to this email and expire after seven days. Existing users can join through Add member below.</p>
       {generated ? (
         <div className="grid gap-3 rounded-lg border p-4" role="status">
+          {generated.emailed === false && <p className="text-destructive">Email delivery couldn’t be confirmed. Copy the invitation or open an email draft below.</p>}
           <p className="text-sm">Access token for <strong>{generated.email}</strong></p>
           <Input aria-label="Generated access token" readOnly value={generated.token} className="font-mono" onFocus={(event) => event.target.select()} />
           <p className="text-xs text-muted-foreground">Expires {new Date(generated.expiresAt).toLocaleDateString()}. Copy this token now; it cannot be retrieved later.</p>

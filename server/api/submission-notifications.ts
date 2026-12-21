@@ -1,3 +1,5 @@
+import { submissionMessage } from "./email-templates.js"
+import { sendTransactionalEmail, configuredOrigin } from "./transactional-email.js"
 import { initClientSubmissionsDb } from "./client-submissions.js"
 import { query } from "./db.js"
 import { HttpError } from "./http.js"
@@ -56,6 +58,24 @@ export async function publishPendingSubmissionNotifications(options: {
   ) UPDATE client_submissions s SET ready_notification_delivered_at = NOW()
     FROM published p WHERE s.id = p.id AND p.notification IS NOT NULL
     RETURNING s.id`, [owner, options.submissionId ?? null, mode, boundedLimit(options.limit)])
+  // Only the transaction that first acknowledges a submission can email its owner.
+  if (rows.length && configuredOrigin()) {
+    try {
+      const [notice] = await query<{ email: string; files: number; submissions: number }>(`
+        SELECT u.email, count(DISTINCT s.id)::integer AS submissions, count(*)::integer AS files FROM client_submissions s
+        JOIN public.users u ON u.id = s.owner_user_id
+        JOIN client_submission_files f ON f.submission_id = s.id AND f.status = 'ready'
+        WHERE s.owner_user_id = $1 AND s.id = ANY($2::uuid[])
+          AND s.converted_at IS NULL AND s.cleanup_started_at IS NULL
+        GROUP BY u.email`, [owner, rows.map(row => row.id)])
+      if (notice && !await sendTransactionalEmail(notice.email, origin =>
+        submissionMessage(origin, notice.files, notice.submissions))) {
+        console.warn("submission_email_not_sent")
+      }
+    } catch {
+      console.warn("submission_email_lookup_failed")
+    }
+  }
   return { published: rows.length, failed: 0 }
 }
 
