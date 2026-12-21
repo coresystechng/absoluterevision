@@ -161,6 +161,7 @@ export function AssignmentDialog({
   const updateProgressStage = (progressStage: AssignmentProgressStage) => {
     setForm((current) => {
       const currentType = normalizeAssignmentType(current.category)
+      if (!progressStage || !isWorkflowStageForType(currentType, progressStage)) return current
       return {
         ...current,
         status: "ongoing",
@@ -222,6 +223,10 @@ export function AssignmentDialog({
     event.preventDefault()
     if (!form.title.trim()) {
       toast.error("Title is required")
+      return
+    }
+    if (form.status !== "not-started" && !isWorkflowStageForType(assignmentType, form.progressStage)) {
+      toast.error("Choose a progress stage for this assignment type.")
       return
     }
 
@@ -382,7 +387,7 @@ export function AssignmentDialog({
               <Select
                 value={form.status === "not-started" ? "not-started" : form.progressStage}
                 onValueChange={(value) => {
-                  if (value !== "not-started") updateProgressStage(value)
+                  if (value && value !== "not-started") updateProgressStage(value)
                 }}
                 disabled={form.status === "completed"}
               >

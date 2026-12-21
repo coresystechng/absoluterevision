@@ -51,7 +51,7 @@ export function AssignmentWorkflowPanel({ assignment, canManage, saving, error, 
               <Select
                 value={selectValue}
                 onValueChange={(value) => {
-                  if (value !== "not-started") onProgress(value)
+                  if (value && value !== "not-started") onProgress(value)
                 }}
                 disabled={saving || progressLocked}
               >

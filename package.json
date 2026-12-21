@@ -18,7 +18,7 @@
     "test:watch": "vitest",
     "assets:images": "node scripts/optimize-public-images.mjs",
     "assets:fonts": "node scripts/vendor-public-fonts.mjs",
-    "migrate:workflows": "node --experimental-strip-types scripts/migrate-assignment-workflows.ts"
+    "migrate:workflows": "node --experimental-strip-types --import ./scripts/register-ts-js.mjs scripts/migrate-assignment-workflows.ts"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.4.0",

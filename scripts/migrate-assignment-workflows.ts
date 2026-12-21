@@ -2,10 +2,10 @@
  * Safe, versioned assignment workflow migration.
  *
  * Usage:
- *   node --experimental-strip-types scripts/migrate-assignment-workflows.ts assess
- *   node --experimental-strip-types scripts/migrate-assignment-workflows.ts dry-run
- *   node --experimental-strip-types scripts/migrate-assignment-workflows.ts apply
- *   node --experimental-strip-types scripts/migrate-assignment-workflows.ts rollback
+ *   npm run migrate:workflows -- assess
+ *   npm run migrate:workflows -- dry-run
+ *   npm run migrate:workflows -- apply --confirm
+ *   npm run migrate:workflows -- rollback --confirm
  *
  * Apply and rollback require --confirm. This script never deploys and never
  * sets the assignment mutation flag, so it does not send notifications or emails.
