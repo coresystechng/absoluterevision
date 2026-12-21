@@ -81,6 +81,13 @@ describe("deployed /api/notifications alias", () => {
     const { id } = await submit("admin", { mode: "create", userId: "member", values })
     expect(id).toBeTypeOf("number")
     expect(await submit("member", { id, mode: "status", values: { status: "completed", progressStage: "final-review" } })).toEqual({ id: null })
+    auth.requireVerifiedUser.mockResolvedValueOnce({ id: "member" })
+    const forged = response()
+    await handler({ ...req, method: "POST", query: { ...req.query, view: "assignment-update" }, body: { id, mode: "assignee-progress", values: { progressStage: "grammar-check", status: "completed" } } } as never, forged as never)
+    expect(forged.status).toHaveBeenCalledWith(400)
+    expect(await submit("member", { id, mode: "assignee-progress", values: { progressStage: "grammar-check" } })).toEqual({ id })
+    expect((await pg.query("SELECT status, progress_stage, progress FROM assignments WHERE id = $1", [id])).rows)
+      .toEqual([{ status: "ongoing", progress_stage: "grammar-check", progress: 80 }])
     expect(await submit("admin", { id, mode: "edit", values: { ...values, teamId: 102, assigneeUserId: "owner" } })).toEqual({ id: null })
     expect(await submit("admin", { id, mode: "edit", values: { ...values, title: "Revised", assigneeUserId: "owner" } })).toEqual({ id })
     expect(await submit("admin", { id, mode: "progress", values: { status: "ongoing", progressStage: "grammar-check", progress: 99 } })).toEqual({ id })
@@ -88,8 +95,8 @@ describe("deployed /api/notifications alias", () => {
     expect((await pg.query("SELECT user_id, assignee_user_id, title, progress, progress_stage FROM assignments WHERE id = $1", [id])).rows)
       .toEqual([{ user_id: "admin", assignee_user_id: "owner", title: "Revised", progress: 100, progress_stage: "grammar-check" }])
     expect((await pg.query("SELECT type FROM notifbox_private.notifications ORDER BY sequence_id")).rows)
-      .toEqual([{ type: "assignment.handoff" }, { type: "assignment.created" }, { type: "assignment.handoff" },
-        { type: "assignment.progress-changed" }, { type: "assignment.status-changed" }])
+      .toEqual([{ type: "assignment.handoff" }, { type: "assignment.created" }, { type: "assignment.progress-changed" },
+        { type: "assignment.handoff" }, { type: "assignment.progress-changed" }, { type: "assignment.status-changed" }])
     expect((await pg.query(`SELECT kind, recipient_user_id FROM assignment_email_private.deliveries
       WHERE assignment_id = $1 ORDER BY created_at`, [id])).rows).toEqual([
       { kind: "assigned", recipient_user_id: "member" },

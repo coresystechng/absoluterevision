@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const dbMocks = vi.hoisted(() => ({
   initDb: vi.fn(),
@@ -12,10 +12,13 @@ beforeEach(() => {
   dbMocks.initDb.mockReset()
   dbMocks.initDb.mockResolvedValue(undefined)
   dbMocks.query.mockReset()
+  vi.stubEnv("DROPBOX_OWNER_USER_ID", "user-1")
 })
 
+afterEach(() => vi.unstubAllEnvs())
+
 describe("workspace deletion", () => {
-  it("deletes an administered workspace and selects a remaining team", async () => {
+  it("deletes an owner-administered workspace and selects a remaining team", async () => {
     dbMocks.query
       .mockResolvedValueOnce([{ id: 1 }])
       .mockResolvedValueOnce([{ team_id: 9 }])
@@ -35,7 +38,7 @@ describe("workspace deletion", () => {
     expect(finalUpdate[1]).toEqual(["user-1", 9])
   })
 
-  it("prevents deletion of the user's only accessible workspace", async () => {
+  it("prevents deletion of the owner's only accessible workspace", async () => {
     dbMocks.query
       .mockResolvedValueOnce([{ id: 1 }])
       .mockResolvedValueOnce([])
@@ -46,12 +49,10 @@ describe("workspace deletion", () => {
     expect(dbMocks.query).toHaveBeenCalledTimes(2)
   })
 
-  it("prevents non-admin members from deleting a workspace", async () => {
-    dbMocks.query.mockResolvedValueOnce([])
-
+  it("prevents non-owner admins and members from deleting a workspace", async () => {
     await expect(deleteTeam("member-1", 7)).rejects.toThrow(
-      "Only team admins can manage team members.",
+      "Only the workspace owner can delete a team.",
     )
-    expect(dbMocks.query).toHaveBeenCalledTimes(1)
+    expect(dbMocks.query).not.toHaveBeenCalled()
   })
 })

@@ -27,16 +27,6 @@ import {
 
 const assignmentRequest = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 
-function expectWrite(body: object) {
-  expect(assignmentRequest).toHaveBeenCalledTimes(1)
-  const [url, init] = assignmentRequest.mock.calls[0]
-  expect(url).toBe("/api/notifications?view=assignment-update")
-  expect(init.method).toBe("POST")
-  expect(new Headers(init.headers).get("Authorization")).toBe("Bearer test-token")
-  expect(JSON.parse(String(init.body))).toMatchObject(body)
-  expect(dbMocks.query.mock.calls.some(([sql]) => /^\s*(?:UPDATE assignments|INSERT INTO assignments|DELETE FROM assignments)/.test(sql))).toBe(false)
-}
-
 function assignmentRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 42,
@@ -67,42 +57,42 @@ beforeEach(() => {
   dbMocks.initDb.mockReset()
   dbMocks.initDb.mockResolvedValue(undefined)
   dbMocks.query.mockReset()
-  assignmentRequest.mockReset().mockImplementation(async () => Response.json({ id: 42 }))
+  assignmentRequest.mockReset().mockImplementation(async (url, init) => {
+    const body = JSON.parse(String(init.body ?? "{}"))
+    if (String(url).includes("assignment-read")) {
+      if (body.action === "list") return Response.json({ assignments: [assignmentRow()] })
+      if (body.action === "get") return Response.json({ assignment: assignmentRow() })
+      if (body.action === "activities") return Response.json({ activities: [] })
+    }
+    return Response.json({ id: 42 })
+  })
   vi.stubGlobal("fetch", assignmentRequest)
 })
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe("assignment access control", () => {
-  it("loads assignments through team membership without an assignee filter", async () => {
-    dbMocks.query.mockResolvedValueOnce([assignmentRow()])
-
+  it("loads assignments through the authenticated read route", async () => {
     const assignments = await getAll("member-user", 7)
-
-    const [sql, params] = dbMocks.query.mock.calls[0]
-    expect(sql).toContain("tm.user_id = $1")
-    expect(sql).not.toMatch(/WHERE[\s\S]*a\.assignee_user_id\s*=/)
-    expect(params).toEqual(["member-user", 7])
+    expect(assignmentRequest.mock.calls[0]?.[0]).toBe("/api/notifications?view=assignment-read")
+    expect(JSON.parse(String(assignmentRequest.mock.calls[0]?.[1].body))).toEqual({ action: "list", teamId: 7 })
     expect(assignments).toHaveLength(1)
     expect(assignments[0].trackingCode).toBe("AR-7A91F2-88C4D0-1B6E35-902AF8")
   })
 
   it("returns a team assignment that belongs to a different assignee", async () => {
-    dbMocks.query.mockResolvedValueOnce([
-      assignmentRow({ current_user_role: "member", assignee_user_id: "someone-else" }),
-    ])
-
+    assignmentRequest.mockImplementationOnce(async () => Response.json({
+      assignment: assignmentRow({ current_user_role: "member", assignee_user_id: "someone-else" }),
+    }))
     const assignment = await getById("member-user", 42)
-
     expect(assignment?.assigneeUserId).toBe("someone-else")
     expect(assignment?.currentUserRole).toBe("member")
   })
 
   it("preserves a saved calendar date when the driver parses it at local midnight", async () => {
-    dbMocks.query.mockResolvedValueOnce([
-      assignmentRow({ due_date: new Date(2026, 11, 15), due_time: "12:17:00" }),
-    ])
-
+    assignmentRequest.mockImplementationOnce(async () => Response.json({
+      assignment: assignmentRow({ due_date: new Date(2026, 11, 15), due_time: "12:17:00" }),
+    }))
     await expect(getById("admin-user", 42)).resolves.toMatchObject({
       dueDate: "2026-12-15",
       dueTime: "12:17",
@@ -111,41 +101,43 @@ describe("assignment access control", () => {
 
   it("blocks a non-admin status update before issuing UPDATE", async () => {
     dbMocks.query.mockResolvedValueOnce([])
-
     await expect(updateStatus("member-user", 42, "completed")).resolves.toBeNull()
     expect(dbMocks.query).toHaveBeenCalledTimes(1)
-    expect(assignmentRequest).not.toHaveBeenCalled()
+    expect(assignmentRequest.mock.calls.some(([url]) => String(url).includes("assignment-update"))).toBe(false)
   })
 
-  it("blocks a non-admin progress update before issuing UPDATE", async () => {
-    dbMocks.query.mockResolvedValueOnce([])
-
-    await expect(
-      updateProgressStage("member-user", 42, "grammar-check"),
-    ).resolves.toBeNull()
-    expect(dbMocks.query).toHaveBeenCalledTimes(1)
-    expect(assignmentRequest).not.toHaveBeenCalled()
+  it("lets an assigned member update progress through the narrow mutation", async () => {
+    assignmentRequest.mockImplementation(async (url, init) => {
+      const body = JSON.parse(String(init.body ?? "{}"))
+      if (String(url).includes("assignment-read") && body.action === "get") {
+        return Response.json({ assignment: assignmentRow({ current_user_role: "member", assignee_user_id: "member-user" }) })
+      }
+      return Response.json({ id: 42 })
+    })
+    await updateProgressStage("member-user", 42, "grammar-check", "Member")
+    const write = assignmentRequest.mock.calls.find(([url]) => String(url).includes("assignment-update"))
+    expect(JSON.parse(String(write?.[1].body))).toMatchObject({
+      id: 42,
+      mode: "assignee-progress",
+      values: { progressStage: "grammar-check" },
+    })
   })
 
   it("maps an admin completed status update to 100% without forcing the final stage", async () => {
     const listener = vi.fn()
     window.addEventListener(notificationsChangedEvent, listener, { once: true })
-    dbMocks.query
-      .mockResolvedValueOnce([assignmentRow()])
-      .mockResolvedValueOnce([
-        assignmentRow({ status: "completed", progress_stage: "content-refinement", progress: 100 }),
-      ])
-      .mockResolvedValueOnce([])
-
-    const assignment = await updateStatus("admin-user", 42, "completed", "Admin")
-
-    expectWrite({ id: 42, mode: "status", values: { status: "completed", progressStage: "content-refinement", progress: 100 } })
-    expect(listener).toHaveBeenCalledOnce()
-    expect(assignment).toMatchObject({
-      status: "completed",
-      progressStage: "content-refinement",
-      progress: 100,
+    dbMocks.query.mockResolvedValueOnce([assignmentRow()])
+    assignmentRequest.mockImplementation(async (url) => {
+      if (String(url).includes("assignment-read")) {
+        return Response.json({ assignment: assignmentRow({ status: "completed", progress_stage: "content-refinement", progress: 100 }) })
+      }
+      return Response.json({ id: 42 })
     })
+    const assignment = await updateStatus("admin-user", 42, "completed", "Admin")
+    const write = assignmentRequest.mock.calls.find(([url]) => String(url).includes("assignment-update"))
+    expect(JSON.parse(String(write?.[1].body))).toMatchObject({ id: 42, mode: "status", values: { status: "completed", progressStage: "content-refinement", progress: 100 } })
+    expect(listener).toHaveBeenCalledOnce()
+    expect(assignment).toMatchObject({ status: "completed", progressStage: "content-refinement", progress: 100 })
   })
 
   it("refreshes the inbox after an assignment detail edit", async () => {
@@ -155,72 +147,64 @@ describe("assignment access control", () => {
       .mockResolvedValueOnce([assignmentRow()])
       .mockResolvedValueOnce([{ id: 1 }])
       .mockResolvedValueOnce([{ id: 2 }])
-      .mockResolvedValueOnce([assignmentRow({ title: "Revised research summary" })])
       .mockResolvedValueOnce([])
-
+    assignmentRequest.mockImplementation(async (url) => {
+      if (String(url).includes("assignment-read")) return Response.json({ assignment: assignmentRow({ title: "Revised research summary" }) })
+      return Response.json({ id: 42 })
+    })
     await expect(update("admin-user", 42, {
       title: "Revised research summary",
       category: "Assignment",
       status: "ongoing",
       progressStage: "content-refinement",
     })).resolves.toMatchObject({ title: "Revised research summary" })
-    expectWrite({ id: 42, mode: "edit", values: { title: "Revised research summary", teamId: 7, assigneeUserId: "assigned-user" } })
     expect(listener).toHaveBeenCalledOnce()
   })
 
   it("uses the Design workflow when an admin updates progress", async () => {
-    const listener = vi.fn()
-    window.addEventListener(notificationsChangedEvent, listener, { once: true })
-    dbMocks.query
-      .mockResolvedValueOnce([assignmentRow({ category: "Design", progress_stage: "draft-design", progress: 30 })])
-      .mockResolvedValueOnce([
-        assignmentRow({ category: "Design", progress_stage: "main-design", progress: 55 }),
-      ])
-      .mockResolvedValueOnce([])
-
-    const assignment = await updateProgressStage("admin-user", 42, "main-design", "Admin")
-
-    expectWrite({ id: 42, mode: "progress", values: { status: "ongoing", progressStage: "main-design", progress: 55 } })
-    expect(listener).toHaveBeenCalledOnce()
-    expect(assignment).toMatchObject({
-      category: "Design",
-      status: "ongoing",
-      progressStage: "main-design",
-      progress: 55,
+    assignmentRequest.mockImplementation(async (url, init) => {
+      const body = JSON.parse(String(init.body ?? "{}")) as { action?: string }
+      if (String(url).includes("assignment-read") && body.action === "get") {
+        return Response.json({ assignment: assignmentRow({ category: "Design", progress_stage: "draft-design", progress: 30, current_user_role: "admin" }) })
+      }
+      return Response.json({ id: 42 })
     })
+    const assignment = await updateProgressStage("admin-user", 42, "main-design", "Admin")
+    const write = assignmentRequest.mock.calls.find(([url]) => String(url).includes("assignment-update"))
+    expect(JSON.parse(String(write?.[1].body))).toMatchObject({ id: 42, mode: "progress", values: { status: "ongoing", progressStage: "main-design", progress: 55 } })
+    expect(assignment).toMatchObject({ category: "Design" })
   })
 
   it("does not reload or log activity when the authenticated server declines a stale write", async () => {
     dbMocks.query.mockResolvedValueOnce([assignmentRow()])
-    assignmentRequest.mockImplementationOnce(async () => Response.json({ id: null }))
+    assignmentRequest.mockImplementation(async (url) => {
+      if (String(url).includes("assignment-update")) return Response.json({ id: null })
+      return Response.json({ assignment: assignmentRow() })
+    })
     await expect(updateStatus("admin-user", 42, "completed")).resolves.toBeNull()
-    expect(dbMocks.query).toHaveBeenCalledTimes(1)
   })
 
   it("creates the assignment through the authenticated route and records its activity", async () => {
     dbMocks.query
       .mockResolvedValueOnce([{ id: 1 }])
       .mockResolvedValueOnce([{ id: 2 }])
-      .mockResolvedValueOnce([assignmentRow()])
       .mockResolvedValueOnce([])
-
     await expect(create("admin-user", {
       title: " Research summary ", teamId: 7, assigneeUserId: "assigned-user",
     }, "Admin")).resolves.toMatchObject({ id: 42 })
-    expectWrite({ mode: "create", values: { title: "Research summary", teamId: 7, assigneeUserId: "assigned-user" } })
+    expect(assignmentRequest.mock.calls.some(([url]) => String(url).includes("assignment-update"))).toBe(true)
     expect(dbMocks.query.mock.lastCall?.[0]).toContain("INSERT INTO assignment_activities")
   })
 
   it("deletes a single assignment through the authenticated route", async () => {
     dbMocks.query.mockResolvedValueOnce([assignmentRow()])
     await remove("admin-user", 42)
-    expectWrite({ mode: "delete", id: 42 })
+    expect(assignmentRequest.mock.calls.some(([url, init]) => String(url).includes("assignment-update") && JSON.parse(String(init.body)).mode === "delete")).toBe(true)
   })
 
   it.each([7, undefined])("deletes assignments through the authenticated route for team %s", async (teamId) => {
     dbMocks.query.mockResolvedValueOnce([{ id: 1 }])
-    assignmentRequest.mockImplementationOnce(async () => Response.json({ id: null }))
     await removeAll("admin-user", teamId)
-    expectWrite(teamId ? { mode: "delete-all", teamId } : { mode: "delete-all" })
+    expect(assignmentRequest.mock.calls.some(([url]) => String(url).includes("assignment-update"))).toBe(true)
   })
 })

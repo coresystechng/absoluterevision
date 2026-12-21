@@ -38,6 +38,8 @@ export async function handleWorkspaceMutation(req: ApiRequest, res: ApiResponse)
       case "deleteTeam": return teams.deleteTeam(user.id, teamId())
       case "addMember": return teams.addTeamMember(user.id, teamId(), text("email"))
       case "removeMember": return teams.removeTeamMember(user.id, teamId(), text("memberUserId"))
+      case "promoteMember": return teams.setMemberRole(user.id, teamId(), text("memberUserId"), "admin")
+      case "demoteAdmin": return teams.setMemberRole(user.id, teamId(), text("memberUserId"), "member")
       default: throw new HttpError(400, "Unknown workspace action.")
     }
   })

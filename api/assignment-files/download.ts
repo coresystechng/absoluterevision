@@ -1,6 +1,7 @@
 import { getAssignmentFile } from "../../server/api/db.js"
 import { getDropboxTemporaryLink, getOwnerAccessToken } from "../../server/api/dropbox.js"
 import { canDownloadAssignmentFile } from "../../server/api/files.js"
+import { actorIsOwner } from "../../server/api/permissions.js"
 import {
   HttpError,
   getQueryParam,
@@ -36,6 +37,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         userId,
         assigneeUserId: file.assignee_user_id ?? null,
         role: file.current_user_role,
+        isOwner: actorIsOwner(userId),
       })
     ) {
       throw new HttpError(403, "Only team admins or the assignee can download this file.")

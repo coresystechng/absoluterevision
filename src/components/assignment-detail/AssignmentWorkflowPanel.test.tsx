@@ -13,7 +13,7 @@ const assignment: Assignment = {
 
 describe("AssignmentWorkflowPanel", () => {
   it("shows category stage position, next stage, and percentage", () => {
-    render(<AssignmentWorkflowPanel assignment={assignment} canManage saving={false} error={false} onStatus={vi.fn()} onProgress={vi.fn()} />)
+    render(<AssignmentWorkflowPanel assignment={assignment} canManage canUpdateProgress saving={false} error={false} onStatus={vi.fn()} onProgress={vi.fn()} />)
     expect(screen.getByText("Literature Review")).toBeVisible()
     expect(screen.getByText("30%")).toBeVisible()
     expect(screen.getByText(/Stage 4 of 14/)).toBeVisible()
@@ -22,7 +22,7 @@ describe("AssignmentWorkflowPanel", () => {
   })
 
   it("locks progress controls on completed assignments", () => {
-    render(<AssignmentWorkflowPanel assignment={{ ...assignment, status: "completed", progress: 100 }} canManage saving={false} error={false} onStatus={vi.fn()} onProgress={vi.fn()} />)
+    render(<AssignmentWorkflowPanel assignment={{ ...assignment, status: "completed", progress: 100 }} canManage canUpdateProgress={false} saving={false} error={false} onStatus={vi.fn()} onProgress={vi.fn()} />)
     expect(screen.getByRole("combobox", { name: "Progress" })).toBeDisabled()
     expect(screen.getByText("100%")).toBeVisible()
   })

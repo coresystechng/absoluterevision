@@ -4,7 +4,8 @@ import {
   getOwnerAccessToken,
   uploadDropboxFile,
 } from "../../server/api/dropbox.js"
-import { normalizeAssignmentFileCategory, normalizeEncodedFileName } from "../../server/api/files.js"
+import { canUploadAssignmentFile, normalizeAssignmentFileCategory, normalizeEncodedFileName } from "../../server/api/files.js"
+import { actorIsOwner } from "../../server/api/permissions.js"
 import {
   HttpError,
   getActorName,
@@ -21,15 +22,6 @@ import { mapAssignmentFile } from "../../server/api/responses.js"
 import { requireVerifiedUser } from "../../server/api/session.js"
 
 const MAX_UPLOAD_BYTES = 3 * 1024 * 1024
-
-function canUploadCategory(input: {
-  userId: string
-  assigneeUserId: string
-  role: "admin" | "member"
-  category: string
-}) {
-  return input.role === "admin" || (input.assigneeUserId === input.userId && input.category === "final")
-}
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
@@ -56,14 +48,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       throw new HttpError(404, "Assignment not found.")
     }
     if (
-      !canUploadCategory({
+      !canUploadAssignmentFile({
         userId,
         assigneeUserId: assignment.assignee_user_id,
         role: assignment.current_user_role,
         category,
+        status: assignment.status,
+        isOwner: actorIsOwner(userId),
       })
     ) {
-      throw new HttpError(403, "Team members can only upload final files for assignments assigned to them.")
+      throw new HttpError(403, "You can only upload eligible files for assignments currently assigned to you.")
     }
 
     const fileBytes = await readRawBody(req)

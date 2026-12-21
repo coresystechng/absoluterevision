@@ -46,6 +46,11 @@ type AssignmentRow = {
   due_time: Date | string | null
   progress: number
   notes: string | null
+  review_state?: string | null
+  review_revision?: number | null
+  blocked?: boolean | null
+  blocked_reason?: string | null
+  blocked_message?: string | null
   created_at: Date | string
   updated_at: Date | string
 }
@@ -106,6 +111,11 @@ function mapAssignment(row: AssignmentRow): Assignment {
     dueTime: toTimeInputValue(row.due_time),
     progress: getAssignmentProgress(status, progressStage, category, row.progress),
     notes: row.notes,
+    reviewState: row.review_state === "awaiting-review" || row.review_state === "revision-requested" ? row.review_state : null,
+    reviewRevision: Number(row.review_revision ?? 0),
+    blocked: Boolean(row.blocked),
+    blockedReason: row.blocked_reason ?? null,
+    blockedMessage: row.blocked_message ?? null,
     createdAt: toIsoDateTime(row.created_at),
     updatedAt: toIsoDateTime(row.updated_at),
   }
@@ -204,6 +214,7 @@ async function writeAssignment(update:
   | { mode: "create"; values: AssignmentEdit }
   | { mode: "edit"; id: number; values: AssignmentEdit }
   | { mode: "status" | "progress"; id: number; values: AssignmentWorkflowUpdate }
+  | { mode: "assignee-progress"; id: number; values: { progressStage: AssignmentProgressStage } }
   | { mode: "delete"; id: number }
   | { mode: "delete-all"; teamId?: number },
 ): Promise<number | null> {
@@ -395,19 +406,6 @@ async function requireTeamMember(teamId: number, memberUserId: string) {
   }
 }
 
-async function getAccessibleAssignmentRow(userId: string, id: number) {
-  const rows = await query<AssignmentRow>(
-    `${assignmentSelect(`
-      tm.user_id = $1
-      AND a.id = $2
-    `)}
-     LIMIT 1`,
-    [userId, id],
-  )
-
-  return rows[0] ?? null
-}
-
 async function getAdminAssignmentRow(userId: string, id: number) {
   const rows = await query<AssignmentRow>(
     `${assignmentSelect(`
@@ -422,21 +420,29 @@ async function getAdminAssignmentRow(userId: string, id: number) {
   return rows[0] ?? null
 }
 
+async function readAssignments(body: Record<string, unknown>) {
+  const response = await bearerFetch("/api/notifications?view=assignment-read", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  const result = await response.json().catch(() => null) as {
+    error?: string
+    assignments?: AssignmentRow[]
+    assignment?: AssignmentRow | null
+    activities?: AssignmentActivityRow[]
+  } | null
+  if (!response.ok) {
+    throw new Error(typeof result?.error === "string" ? result.error : "Could not load assignments.")
+  }
+  return result
+}
+
 export async function getAll(userId: string, teamId?: number | null) {
   try {
-    await initDb()
-    const rows = await query<AssignmentRow>(
-      `${assignmentSelect(`
-        tm.user_id = $1
-        AND ($2::integer IS NULL OR a.team_id = $2::integer)
-      `)}
-       ORDER BY
-         CASE a.priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
-         a.due_date ASC NULLS LAST,
-         a.created_at DESC`,
-      [userId, teamId ?? null],
-    )
-    return rows.map(mapAssignment)
+    void userId
+    const result = await readAssignments({ action: "list", teamId: teamId ?? null })
+    return Array.isArray(result?.assignments) ? result.assignments.map(mapAssignment) : []
   } catch (error) {
     console.error("Failed to fetch assignments", error)
     throw error
@@ -445,9 +451,9 @@ export async function getAll(userId: string, teamId?: number | null) {
 
 export async function getById(userId: string, id: number) {
   try {
-    await initDb()
-    const row = await getAccessibleAssignmentRow(userId, id)
-    return row ? mapAssignment(row) : null
+    void userId
+    const result = await readAssignments({ action: "get", id })
+    return result?.assignment ? mapAssignment(result.assignment) : null
   } catch (error) {
     console.error("Failed to fetch assignment", error)
     throw error
@@ -456,20 +462,9 @@ export async function getById(userId: string, id: number) {
 
 export async function getActivities(userId: string, assignmentId: number) {
   try {
-    await initDb()
-    const assignment = await getAccessibleAssignmentRow(userId, assignmentId)
-    if (!assignment) {
-      return []
-    }
-
-    const rows = await query<AssignmentActivityRow>(
-      `SELECT *
-       FROM assignment_activities
-       WHERE assignment_id = $1
-       ORDER BY created_at ASC, id ASC`,
-      [assignmentId],
-    )
-    return rows.map(mapActivity)
+    void userId
+    const result = await readAssignments({ action: "activities", id: assignmentId })
+    return Array.isArray(result?.activities) ? result.activities.map(mapActivity) : []
   } catch (error) {
     console.error("Failed to fetch assignment activity", error)
     throw error
@@ -589,12 +584,11 @@ export async function updateProgressStage(
 ) {
   try {
     await initDb()
-    const current = await getAdminAssignmentRow(userId, id)
-    if (!current) {
+    const previous = await getById(userId, id)
+    if (!previous) {
       return null
     }
 
-    const previous = mapAssignment(current)
     const assignmentType = normalizeAssignmentType(previous.category)
     if (previous.status === "completed") {
       throw new Error("Completed assignments stay locked until they are reopened.")
@@ -605,7 +599,10 @@ export async function updateProgressStage(
     const nextProgressStage = progressStage
     const status: AssignmentStatus = "ongoing"
     const progress = getAssignmentProgress(status, nextProgressStage, assignmentType)
-    if (await writeAssignment({ mode: "progress", id, values: { status, progressStage: nextProgressStage, progress } }) === null) {
+    const canAdmin = previous.currentUserRole === "admin"
+    if (await writeAssignment(canAdmin
+      ? { mode: "progress", id, values: { status, progressStage: nextProgressStage, progress } }
+      : { mode: "assignee-progress", id, values: { progressStage: nextProgressStage } }) === null) {
       return null
     }
 
@@ -614,7 +611,9 @@ export async function updateProgressStage(
     if (!updated) {
       return null
     }
-    await addActivities(userId, id, actorName, buildActivityMessages(actorName, previous, updated))
+    if (canAdmin) {
+      await addActivities(userId, id, actorName, buildActivityMessages(actorName, previous, updated))
+    }
     return updated
   } catch (error) {
     console.error("Failed to update assignment progress stage", error)

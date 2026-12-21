@@ -130,3 +130,11 @@ export function addTeamMember(_userId: string, teamId: number, email: string) {
 export function removeTeamMember(_userId: string, teamId: number, memberUserId: string) {
   return workspaceMutation<void>("removeMember", { teamId, memberUserId })
 }
+
+export function promoteTeamMember(_userId: string, teamId: number, memberUserId: string) {
+  return workspaceMutation<void>("promoteMember", { teamId, memberUserId })
+}
+
+export function demoteTeamAdmin(_userId: string, teamId: number, memberUserId: string) {
+  return workspaceMutation<void>("demoteAdmin", { teamId, memberUserId })
+}
