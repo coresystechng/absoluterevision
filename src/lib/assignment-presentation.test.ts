@@ -12,11 +12,13 @@ describe("assignment presentation", () => {
     expect(getStatusPresentation("completed").tone).toBe("success")
   })
 
-  it("retains all six progress percentages and terminal overrides", () => {
-    expect(getAssignmentWorkflow("Assignment").map(({ progress }) => progress)).toEqual([15, 30, 45, 60, 75, 90])
+  it("retains category progress percentages and terminal overrides", () => {
+    expect(getAssignmentWorkflow("Assignment").map(({ progress }) => progress)).toEqual([5, 15, 40, 60, 70, 80, 85, 90, 95])
     expect(getProgressPresentation("not-started", "final-review", "Assignment").progress).toBe(0)
-    expect(getProgressPresentation("completed", "ai-draft", "Assignment")).toMatchObject({ progress: 100, tone: "success" })
-    expect(getProgressPresentation("ongoing", "concept", "Design")).toMatchObject({ label: "Concept", progress: 15, tone: "danger" })
+    expect(getProgressPresentation("completed", "drafting", "Assignment")).toMatchObject({ progress: 100, tone: "success" })
+    expect(getProgressPresentation("ongoing", "concept-development", "Design")).toMatchObject({ label: "Concept Development", progress: 15, tone: "warning" })
+    expect(getProgressPresentation("ongoing", "main-design", "Design")).toMatchObject({ progress: 55, tone: "info" })
+    expect(getProgressPresentation("ongoing", "final-review", "Assignment")).toMatchObject({ progress: 95, tone: "near-complete" })
   })
 
   it("classifies deadline urgency with completed and missing fallbacks", () => {

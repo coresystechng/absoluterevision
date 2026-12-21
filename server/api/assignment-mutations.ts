@@ -1,4 +1,11 @@
-import { assignmentWorkflows, isAssignmentType } from "../../shared/assignment-workflows.js"
+import {
+  assignmentWorkflows,
+  getInitialWorkflowStage,
+  isAssignmentType,
+  isWorkflowStageForType,
+  workflowProgressMap,
+  type AssignmentType,
+} from "../../shared/assignment-workflows.js"
 import { refreshDeadlineReminderClock } from "./deadline-reminder-clock.js"
 import { authorizeAssignmentNotifications } from "./assignment-status-notifications.js"
 import { initFilesDb, query } from "./db.js"
@@ -7,9 +14,7 @@ import { initNotifboxDb } from "./notifications.js"
 
 const statuses = ["not-started", "ongoing", "completed"]
 const priorities = ["low", "medium", "high"]
-const stages = new Set(Object.values(assignmentWorkflows).flatMap((workflow) => workflow.map(({ value }) => value as string)))
-const workflows = JSON.stringify(Object.fromEntries(Object.entries(assignmentWorkflows)
-  .map(([category, workflow]) => [category, Object.fromEntries(workflow.map(({ value, progress }) => [value, progress]))])))
+const workflows = JSON.stringify(workflowProgressMap())
 
 function positiveId(value: unknown) {
   return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 2147483647
@@ -29,10 +34,18 @@ function validDate(value: unknown) {
 function workflowValues(values: Record<string, unknown>) {
   const { status, progressStage } = values
   if (typeof status !== "string" || !statuses.includes(status)
-    || typeof progressStage !== "string" || !stages.has(progressStage)) {
+    || typeof progressStage !== "string" || !progressStage.trim() || progressStage.includes("\u0000")) {
     throw new HttpError(400, "Choose a valid assignment status and progress stage.")
   }
   return { status, progressStage }
+}
+
+function firstStages() {
+  return JSON.stringify(Object.fromEntries(assignmentTypeValuesSafe().map((category) => [category, getInitialWorkflowStage(category)])))
+}
+
+function assignmentTypeValuesSafe() {
+  return Object.keys(assignmentWorkflows) as AssignmentType[]
 }
 
 function detailValues(values: Record<string, unknown>) {
@@ -45,17 +58,24 @@ function detailValues(values: Record<string, unknown>) {
     || (notes !== null && !text(notes))) {
     throw new HttpError(400, "Check the assignment details and try again.")
   }
-  const workflow = assignmentWorkflows[category]
-  const stage = status === "not-started" ? workflow[0]
-    : status === "completed" ? workflow.at(-1)
-      : workflow.find(({ value }) => value === progressStage)
-  if (!stage) throw new HttpError(400, "Choose a progress stage for this assignment type.")
-  const progress = status === "not-started" ? 0 : status === "completed" ? 100 : stage.progress
-  return [teamId, assigneeUserId, title.trim(), category, priority, status, stage.value, dueDate, dueTime, progress, notes]
+  if (status !== "not-started" && !isWorkflowStageForType(category, progressStage)
+    && !(typeof values.allowLegacyStage === "boolean" && values.allowLegacyStage)) {
+    throw new HttpError(400, "Choose a progress stage for this assignment type.")
+  }
+  const stage = status === "not-started" ? getInitialWorkflowStage(category) : progressStage
+  const progress = status === "not-started"
+    ? 0
+    : status === "completed"
+      ? 100
+      : assignmentWorkflows[category].find((item) => item.value === stage)?.progress
+  if (status === "ongoing" && progress == null) {
+    throw new HttpError(400, "Choose a progress stage for this assignment type.")
+  }
+  return [teamId, assigneeUserId, title.trim(), category, priority, status, stage, dueDate, dueTime, progress ?? 100, notes]
 }
 
 function lockAssignment(idParameter: "$2" | "$13") {
-  return `SELECT a.id, a.team_id, a.category, a.progress_stage
+  return `SELECT a.id, a.team_id, a.category, a.status, a.progress_stage, a.progress
   FROM public.assignments a
   JOIN public.team_memberships actor ON actor.team_id = a.team_id AND actor.user_id = $1 AND actor.role = 'admin'
   WHERE a.id = ${idParameter} FOR UPDATE OF a FOR SHARE OF actor`
@@ -69,7 +89,40 @@ const lockDestination = `SELECT actor.team_id
 
 const authorizeNotification = authorizeAssignmentNotifications("$1")
 
-async function editAssignment(userId: string, id: number, values: unknown[]) {
+async function editAssignment(userId: string, id: number, values: unknown[], input: Record<string, unknown>) {
+  const current = await query<{ category: string | null; status: string; progress_stage: string; progress: number }>(
+    `SELECT category, status, progress_stage, progress FROM public.assignments a
+     JOIN public.team_memberships actor ON actor.team_id = a.team_id AND actor.user_id = $1 AND actor.role = 'admin'
+     WHERE a.id = $2`,
+    [userId, id],
+  )
+  const row = current[0]
+  if (!row) return []
+  const category = input.category
+  const status = input.status
+  const progressStage = String(input.progressStage)
+  if (!isAssignmentType(category) || typeof status !== "string") {
+    throw new HttpError(400, "Check the assignment details and try again.")
+  }
+  const categoryChanged = row.category !== category
+  const keepingLegacy = !categoryChanged && progressStage === row.progress_stage && !isWorkflowStageForType(category, progressStage)
+  if (status !== "not-started" && !isWorkflowStageForType(category, progressStage) && !keepingLegacy) {
+    throw new HttpError(400, categoryChanged
+      ? "Choose a progress stage for the new assignment type."
+      : "Choose a progress stage for this assignment type.")
+  }
+  const nextStage = status === "not-started" ? getInitialWorkflowStage(category) : progressStage
+  const nextProgress = status === "not-started"
+    ? 0
+    : status === "completed"
+      ? 100
+      : isWorkflowStageForType(category, nextStage)
+        ? assignmentWorkflows[category].find((item) => item.value === nextStage)!.progress
+        : row.progress
+  const nextValues = [...values]
+  nextValues[6] = nextStage
+  nextValues[9] = nextProgress
+
   return query<{ id: number }>(`WITH current_assignment AS MATERIALIZED (${lockAssignment("$13")}),
     destination AS MATERIALIZED (${lockDestination}),
     authorized AS MATERIALIZED (
@@ -80,7 +133,7 @@ async function editAssignment(userId: string, id: number, values: unknown[]) {
       priority = $6, status = $7, progress_stage = $8, due_date = $9, due_time = $10,
       progress = $11, notes = $12, updated_at = now()
     FROM authorized WHERE a.id = authorized.id AND authorized.notification_permission
-    RETURNING a.id`, [userId, ...values, id])
+    RETURNING a.id`, [userId, ...nextValues, id])
 }
 
 async function createAssignment(userId: string, values: unknown[]) {
@@ -97,23 +150,48 @@ async function updateWorkflow(userId: string, id: number, mode: string, values: 
   if (mode === "progress" && status !== "ongoing") throw new HttpError(400, "An assignment in progress must be ongoing.")
   return query<{ id: number }>(`WITH current_assignment AS MATERIALIZED (${lockAssignment("$2")}),
     chosen AS (
-      SELECT id, category, CASE
-        WHEN $3 = 'not-started' THEN CASE WHEN category = 'Design' THEN 'concept' ELSE 'ai-draft' END
-        WHEN $3 = 'completed' THEN 'final-review'
-        WHEN $4 = 'status' AND ($6::jsonb -> category) ? progress_stage THEN progress_stage
-        ELSE $5
-      END AS stage
+      SELECT id, category, status AS current_status, progress_stage AS current_stage, progress AS current_progress,
+        CASE
+          WHEN $4 = 'progress' AND status = 'completed' THEN NULL
+          WHEN $4 = 'progress' THEN $5
+          WHEN $3 = 'not-started' THEN COALESCE($6::jsonb ->> category, current_assignment.progress_stage)
+          WHEN $3 = 'completed' THEN progress_stage
+          WHEN $3 = 'ongoing' AND status = 'not-started' THEN CASE
+            WHEN ($7::jsonb -> category) ? progress_stage THEN progress_stage
+            ELSE COALESCE($6::jsonb ->> category, progress_stage)
+          END
+          WHEN $3 = 'ongoing' THEN progress_stage
+          ELSE progress_stage
+        END AS stage
       FROM current_assignment
     ), authorized AS MATERIALIZED (
-      SELECT id, stage, ($6::jsonb -> category ->> stage)::integer AS stage_progress,
+      SELECT id, stage, current_status, current_progress,
+        CASE
+          WHEN $3 = 'not-started' THEN 0
+          WHEN $3 = 'completed' THEN 100
+          WHEN ($7::jsonb -> category) ? stage THEN ($7::jsonb -> category ->> stage)::integer
+          WHEN $4 = 'status' AND stage = current_stage THEN current_progress
+          ELSE NULL
+        END AS stage_progress,
         ${authorizeNotification} AS notification_permission
-      FROM chosen WHERE ($6::jsonb -> category) ? stage
+      FROM chosen
+      WHERE stage IS NOT NULL
+        AND (
+          ($4 = 'progress' AND ($7::jsonb -> category) ? stage)
+          OR ($4 = 'status' AND (
+            $3 = 'not-started'
+            OR $3 = 'completed'
+            OR ($7::jsonb -> category) ? stage
+            OR stage = current_stage
+          ))
+        )
     )
     UPDATE public.assignments a SET status = $3, progress_stage = authorized.stage,
-      progress = CASE $3 WHEN 'not-started' THEN 0 WHEN 'completed' THEN 100 ELSE authorized.stage_progress END,
+      progress = authorized.stage_progress,
       updated_at = now()
     FROM authorized WHERE a.id = authorized.id AND authorized.notification_permission
-    RETURNING a.id`, [userId, id, status, mode, progressStage, workflows])
+      AND authorized.stage_progress IS NOT NULL
+    RETURNING a.id`, [userId, id, status, mode, progressStage, firstStages(), workflows])
 }
 
 async function deleteAssignments(userId: string, assignmentId: number | null, teamId: number | null) {
@@ -154,7 +232,7 @@ export async function handleAssignmentMutation(req: ApiRequest, res: ApiResponse
   await initNotifboxDb()
   const input = values as Record<string, unknown>
   const rows = mode === "create" ? await createAssignment(userId, detailValues(input))
-    : mode === "edit" ? await editAssignment(userId, id as number, detailValues(input))
+    : mode === "edit" ? await editAssignment(userId, id as number, detailValues({ ...input, allowLegacyStage: true }), input)
       : await updateWorkflow(userId, id as number, mode, input)
   if (rows[0] && (mode !== "create" || input.dueDate)) await refreshDeadlineReminderClock()
   sendJson(res, 200, { id: rows[0]?.id ?? null })

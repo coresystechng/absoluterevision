@@ -4,8 +4,8 @@ const assignment = {
   reference: "AR-902AF8",
   category: "Dissertation",
   status: "ongoing",
-  progressStage: "humaned",
-  progress: 35,
+  progressStage: "literature-review",
+  progress: 30,
   dueDate: "2026-09-01",
 }
 

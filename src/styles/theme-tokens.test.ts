@@ -62,6 +62,12 @@ describe("theme token contrast", () => {
       expect(contrast(token(theme, "ring"), token(theme, "card"))).toBeGreaterThanOrEqual(3)
     })
 
+    it("keeps progress colour tokens legible on cards", () => {
+      for (const name of ["warning-foreground", "info-foreground", "purple-foreground", "near-complete-foreground", "success-foreground", "neutral-foreground"]) {
+        expect(contrast(token(theme, name), token(theme, "card"))).toBeGreaterThanOrEqual(3)
+      }
+    })
+
     it("keeps raised cards visibly separate from the canvas", () => {
       expect(token(theme, "surface-raised")).toBe(token(theme, "card"))
       expect(contrast(token(theme, "card"), token(theme, "background"))).toBeGreaterThanOrEqual(1.18)

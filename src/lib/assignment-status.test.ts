@@ -9,7 +9,7 @@ import {
   normalizeAssignmentProgressStage,
   normalizeAssignmentStatus,
 } from "@/lib/assignment-status"
-import { mapWorkflowStageByPosition } from "@/lib/assignment-workflows"
+import { assignmentTypeValues, mapLegacyWorkflowStage } from "@/lib/assignment-workflows"
 
 describe("assignment status helpers", () => {
   it.each([
@@ -24,36 +24,40 @@ describe("assignment status helpers", () => {
   it.each([
     ["ai-plagiarism-check", "plagiarism-check"],
     ["review", "final-review"],
-    ["done", "final-review"],
-    ["unexpected", "ai-draft"],
-  ] as const)("normalizes legacy progress stage %s", (legacy, expected) => {
+    ["ai-draft", "drafting"],
+    ["humaned", "content-refinement"],
+    ["text-format", "formatting"],
+  ] as const)("maps unambiguous Assignment legacy stage %s", (legacy, expected) => {
     expect(normalizeAssignmentProgressStage(legacy, "Assignment")).toBe(expected)
   })
 
-  it("maps legacy editorial stages to the same Design workflow position", () => {
-    expect(normalizeAssignmentProgressStage("ai-draft", "Design")).toBe("concept")
-    expect(normalizeAssignmentProgressStage("plagiarism-check", "Design")).toBe("feedback")
-    expect(mapWorkflowStageByPosition("Assignment", "Design", "humaned")).toBe("drafts")
-    expect(mapWorkflowStageByPosition("Design", "Assignment", "clean-up")).toBe("text-format")
+  it("keeps ambiguous Dissertation and Design records on their recorded stage", () => {
+    expect(normalizeAssignmentProgressStage("ai-draft", "Dissertation")).toBe("ai-draft")
+    expect(normalizeAssignmentProgressStage("feedback", "Design")).toBe("feedback")
+    expect(mapLegacyWorkflowStage("Design", "concept")).toBe("concept-development")
+    expect(mapLegacyWorkflowStage("Copywriting", "plagiarism-check")).toBeNull()
   })
 
   it("forces terminal status percentages", () => {
     expect(getAssignmentProgress("not-started", "final-review", "Assignment")).toBe(0)
-    expect(getAssignmentProgress("completed", "concept", "Design")).toBe(100)
+    expect(getAssignmentProgress("completed", "concept-development", "Design")).toBe(100)
   })
 
-  it.each(getAssignmentProgressStages("Assignment"))(
-    "keeps $value label and percentage stable",
-    ({ value, label, progress }) => {
-      expect(getAssignmentProgressLabel(value, "Assignment")).toBe(label)
-      expect(getAssignmentProgress("ongoing", value, "Assignment")).toBe(progress)
-    },
-  )
+  it.each(assignmentTypeValues)("keeps every %s stage label and percentage stable", (type) => {
+    for (const { value, label, progress } of getAssignmentProgressStages(type)) {
+      expect(getAssignmentProgressLabel(value, type)).toBe(label)
+      expect(getAssignmentProgress("ongoing", value, type)).toBe(progress)
+    }
+  })
 
-  it("exposes the Design-specific stages", () => {
+  it("exposes the five category workflows", () => {
+    expect(getAssignmentProgressStages("Assignment").map(({ progress }) => progress)).toEqual([5, 15, 40, 60, 70, 80, 85, 90, 95])
+    expect(getAssignmentProgressStages("Dissertation")).toHaveLength(14)
     expect(getAssignmentProgressStages("Design").map(({ label }) => label)).toEqual([
-      "Concept", "Drafts", "Main Design", "Feedback", "Clean Up", "Final Review",
+      "Brief Analysis", "Concept Development", "Draft Design", "Main Design", "Refinement", "Revisions", "Final Artwork", "Export & Quality Check",
     ])
+    expect(getAssignmentProgressStages("Copywriting").map(({ label }) => label)).toContain("Tone & Brand Review")
+    expect(getAssignmentProgressStages("Presentation").some(({ value, optional }) => value === "speaker-notes" && optional)).toBe(true)
   })
 
   it("gives every active progress stage a static semantic indicator", () => {
@@ -66,9 +70,9 @@ describe("assignment status helpers", () => {
 
   it("uses status colors for assignments outside the active workflow", () => {
     expect(getAssignmentProgressIndicatorClassName("not-started", "final-review", "Assignment")).toContain("neutral")
-    expect(getAssignmentProgressIndicatorClassName("completed", "concept", "Design")).toContain("success")
+    expect(getAssignmentProgressIndicatorClassName("completed", "concept-development", "Design")).toContain("success")
     expect(getAssignmentProgressTextClassName("not-started", "final-review", "Design")).toContain("neutral")
-    expect(getAssignmentProgressTextClassName("completed", "ai-draft", "Assignment")).toContain("success")
+    expect(getAssignmentProgressTextClassName("completed", "drafting", "Assignment")).toContain("success")
   })
 
   it.each(getAssignmentProgressStages("Assignment"))(

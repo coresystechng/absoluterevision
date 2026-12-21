@@ -2,19 +2,21 @@ import * as React from "react"
 import { Progress as ProgressPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
-import type { SemanticTone } from "@/lib/assignment-presentation"
+import type { ProgressTone } from "@/lib/assignment-presentation"
 
 type ProgressProps = React.ComponentPropsWithoutRef<typeof ProgressPrimitive.Root> & {
   indicatorClassName?: string
-  tone?: SemanticTone
+  tone?: ProgressTone
 }
 
-const toneClassNames: Record<SemanticTone, string> = {
+const toneClassNames: Record<ProgressTone, string> = {
   success: "bg-success-foreground",
   warning: "bg-warning-foreground",
   danger: "bg-danger-foreground",
   info: "bg-info-foreground",
   neutral: "bg-neutral-foreground",
+  purple: "bg-purple-foreground",
+  "near-complete": "bg-near-complete-foreground",
 }
 
 export const Progress = React.forwardRef<

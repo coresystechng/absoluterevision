@@ -8,15 +8,12 @@ import {
   getAssignmentProgress,
   getAssignmentProgressLabel,
   getAssignmentStatusLabel,
-  normalizeAssignmentProgressStage,
   normalizeAssignmentStatus,
 } from "@/lib/assignment-status"
 import { normalizeAssignmentType } from "@/lib/assignment-types"
 import {
-  getFinalWorkflowStage,
   getInitialWorkflowStage,
   isWorkflowStageForType,
-  mapWorkflowStageByPosition,
 } from "@/lib/assignment-workflows"
 import type {
   Assignment,
@@ -88,7 +85,7 @@ function getDisplayName(displayName: string | null, email: string | null) {
 function mapAssignment(row: AssignmentRow): Assignment {
   const status = normalizeAssignmentStatus(row.status)
   const category = normalizeAssignmentType(row.category)
-  const progressStage = normalizeAssignmentProgressStage(row.progress_stage ?? row.status, category)
+  const progressStage = row.progress_stage ?? row.status
 
   return {
     id: row.id,
@@ -107,7 +104,7 @@ function mapAssignment(row: AssignmentRow): Assignment {
     progressStage,
     dueDate: toDateInputValue(row.due_date),
     dueTime: toTimeInputValue(row.due_time),
-    progress: getAssignmentProgress(status, progressStage, category),
+    progress: getAssignmentProgress(status, progressStage, category, row.progress),
     notes: row.notes,
     createdAt: toIsoDateTime(row.created_at),
     updatedAt: toIsoDateTime(row.updated_at),
@@ -169,19 +166,15 @@ function normalizeInputProgressStage(
     return getInitialWorkflowStage(assignmentType)
   }
 
-  if (status === "completed") {
-    return getFinalWorkflowStage(assignmentType)
-  }
-
   if (isWorkflowStageForType(assignmentType, progressStage)) {
     return progressStage
   }
 
-  if (sourceType) {
-    return mapWorkflowStageByPosition(sourceType, assignmentType, progressStage)
+  if (sourceType && sourceType === assignmentType && progressStage) {
+    return progressStage
   }
 
-  return normalizeAssignmentProgressStage(progressStage, assignmentType)
+  return progressStage || getInitialWorkflowStage(assignmentType)
 }
 
 function normalizeActorName(actorName?: string | null) {
@@ -568,9 +561,9 @@ export async function updateStatus(
     const progressStage = normalizeInputProgressStage(
       assignmentType,
       nextStatus,
-      normalizeAssignmentProgressStage(current.progress_stage ?? current.status, assignmentType),
+      current.progress_stage ?? current.status,
     )
-    const progress = getAssignmentProgress(nextStatus, progressStage, assignmentType)
+    const progress = getAssignmentProgress(nextStatus, progressStage, assignmentType, current.progress)
     if (await writeAssignment({ mode: "status", id, values: { status: nextStatus, progressStage, progress } }) === null) {
       return null
     }
@@ -603,7 +596,13 @@ export async function updateProgressStage(
 
     const previous = mapAssignment(current)
     const assignmentType = normalizeAssignmentType(previous.category)
-    const nextProgressStage = normalizeAssignmentProgressStage(progressStage, assignmentType)
+    if (previous.status === "completed") {
+      throw new Error("Completed assignments stay locked until they are reopened.")
+    }
+    if (!isWorkflowStageForType(assignmentType, progressStage)) {
+      throw new Error("Choose a progress stage for this assignment type.")
+    }
+    const nextProgressStage = progressStage
     const status: AssignmentStatus = "ongoing"
     const progress = getAssignmentProgress(status, nextProgressStage, assignmentType)
     if (await writeAssignment({ mode: "progress", id, values: { status, progressStage: nextProgressStage, progress } }) === null) {

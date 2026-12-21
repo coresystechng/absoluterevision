@@ -17,8 +17,8 @@ const assignment = {
   reference: validReference,
   category: "Dissertation" as const,
   status: "ongoing" as const,
-  progressStage: "humaned" as const,
-  progress: 35,
+  progressStage: "literature-review" as const,
+  progress: 30,
   dueDate: "2026-09-01",
 }
 

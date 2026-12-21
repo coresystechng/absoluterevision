@@ -1,4 +1,4 @@
-import type { AssignmentProgressStage, AssignmentType } from "../shared/assignment-workflows.js"
+import type { AssignmentType } from "../shared/assignment-workflows.js"
 
 export type { AssignmentProgressStage, AssignmentType } from "../shared/assignment-workflows.js"
 
@@ -38,7 +38,7 @@ export type Assignment = {
   category: AssignmentType | null
   priority: AssignmentPriority
   status: AssignmentStatus
-  progressStage: AssignmentProgressStage
+  progressStage: string
   dueDate: string | null
   dueTime: string | null
   progress: number
@@ -54,7 +54,7 @@ export type AssignmentInput = {
   category?: AssignmentType | null
   priority?: AssignmentPriority
   status?: AssignmentStatus
-  progressStage?: AssignmentProgressStage
+  progressStage?: string
   dueDate?: string | null
   dueTime?: string | null
   progress?: number

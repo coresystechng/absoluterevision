@@ -1,13 +1,25 @@
-import { assignmentWorkflows } from "../../shared/assignment-workflows.js"
+import { workflowLabelMap } from "../../shared/assignment-workflows.js"
 
 export const assignmentHandoffType = "assignment.handoff"
 export const assignmentHandoffTitle = "New task assigned"
 export const assignmentHandoffBody = "You have been assigned a new task."
 
-const editorialStages = assignmentWorkflows.Assignment
-const designStages = assignmentWorkflows.Design
-const stageLabels = Object.fromEntries([...editorialStages, ...designStages].map(({ value, label }) => [value, label]))
-const legacyDesignStageLabels = Object.fromEntries(editorialStages.map(({ value }, index) => [value, designStages[index].label]))
+const stageLabels = workflowLabelMap()
+const legacyStageLabels = {
+  "ai-draft": "AI Draft",
+  humaned: "Humaned",
+  "grammar-check": "Grammar Check",
+  "ai-plagiarism-check": "AI Plagiarism Check",
+  "plagiarism-check": "Plagiarism Check",
+  "text-format": "Text Format",
+  review: "Review",
+  "final-review": "Final Review",
+  concept: "Concept",
+  drafts: "Drafts",
+  "main-design": "Main Design",
+  feedback: "Feedback",
+  "clean-up": "Clean Up",
+}
 
 export function authorizeAssignmentNotifications(actor: "$1" | "$3") {
   return `set_config('absoluterevision.assignment_mutation', 'on', TRUE) = 'on'
@@ -43,7 +55,7 @@ export const assignmentStatusNotificationSchema = `
       v_event_key TEXT;
       v_handoff_key TEXT;
       v_stage_labels CONSTANT JSONB := $labels$${JSON.stringify(stageLabels)}$labels$::JSONB;
-      v_legacy_design_labels CONSTANT JSONB := $labels$${JSON.stringify(legacyDesignStageLabels)}$labels$::JSONB;
+      v_legacy_stage_labels CONSTANT JSONB := $labels$${JSON.stringify(legacyStageLabels)}$labels$::JSONB;
       v_status_labels CONSTANT JSONB := '{"not-started":"Not Started","ongoing":"Ongoing","completed":"Completed"}'::JSONB;
     BEGIN
       IF SESSION_USER IS DISTINCT FROM CURRENT_USER
@@ -70,11 +82,15 @@ export const assignmentStatusNotificationSchema = `
         -- Legacy rows may stage-normalize before their old status is canonicalized.
         IF OLD.progress_stage IS DISTINCT FROM NEW.progress_stage AND v_status_labels ->> OLD.status IS NOT NULL THEN
           v_previous_stage := COALESCE(
-            CASE WHEN OLD.category = 'Design' THEN v_legacy_design_labels ->> OLD.progress_stage END,
-            v_stage_labels ->> OLD.progress_stage,
-            CASE WHEN OLD.category = 'Design' THEN 'Concept' ELSE 'AI Draft' END
+            v_stage_labels -> OLD.category ->> OLD.progress_stage,
+            v_legacy_stage_labels ->> OLD.progress_stage,
+            OLD.progress_stage
           );
-          v_next_stage := v_stage_labels ->> NEW.progress_stage;
+          v_next_stage := COALESCE(
+            v_stage_labels -> NEW.category ->> NEW.progress_stage,
+            v_legacy_stage_labels ->> NEW.progress_stage,
+            NEW.progress_stage
+          );
           IF v_next_stage IS NOT NULL AND v_next_stage IS DISTINCT FROM v_previous_stage THEN
             v_stage_change := 'Progress: ' || v_previous_stage || ' → ' || v_next_stage;
           END IF;

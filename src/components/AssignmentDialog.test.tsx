@@ -18,7 +18,7 @@ const designAssignment: Assignment = {
   category: "Design",
   priority: "medium",
   status: "ongoing",
-  progressStage: "drafts",
+  progressStage: "draft-design",
   dueDate: null,
   dueTime: null,
   progress: 30,
@@ -38,7 +38,7 @@ describe("AssignmentDialog", () => {
   it("shows the Design-specific current progress stage", () => {
     render(<AssignmentDialog open onOpenChange={vi.fn()} assignment={designAssignment} onSave={vi.fn()} />)
     expect(screen.getByRole("combobox", { name: "Type" })).toHaveTextContent("Design")
-    expect(screen.getByRole("combobox", { name: "Progress" })).toHaveTextContent("Drafts")
+    expect(screen.getByRole("combobox", { name: "Progress" })).toHaveTextContent("Draft Design")
   })
 
 })

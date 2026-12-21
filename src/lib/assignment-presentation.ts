@@ -1,14 +1,17 @@
-import { getWorkflowStage, type WorkflowTone } from "@/lib/assignment-workflows"
+import { getWorkflowStage, resolveAssignmentProgress, type ProgressTone, type WorkflowTone } from "@/lib/assignment-workflows"
 import type { AssignmentPriority, AssignmentProgressStage, AssignmentStatus, AssignmentType } from "@/types"
 
 export type SemanticTone = WorkflowTone
+export type { ProgressTone }
 
-export const semanticTextClassNames: Record<SemanticTone, string> = {
+export const semanticTextClassNames: Record<ProgressTone, string> = {
   success: "text-success-foreground",
   warning: "text-warning-foreground",
   danger: "text-danger-foreground",
   info: "text-info-foreground",
   neutral: "text-neutral-foreground",
+  purple: "text-purple-foreground",
+  "near-complete": "text-near-complete-foreground",
 }
 
 export const priorityPresentation: Record<AssignmentPriority, { label: string; tone: SemanticTone }> = {
@@ -35,11 +38,26 @@ export function getProgressPresentation(
   status: AssignmentStatus,
   stage: AssignmentProgressStage,
   assignmentType: AssignmentType,
+  recordedProgress = 0,
 ) {
-  const presentation = getWorkflowStage(assignmentType, stage)
-  if (status === "not-started") return { ...presentation, progress: 0, tone: "neutral" as const }
-  if (status === "completed") return { ...presentation, progress: 100, tone: "success" as const }
-  return presentation
+  const resolved = resolveAssignmentProgress({
+    type: assignmentType,
+    status,
+    stage,
+    recordedProgress,
+  })
+  return {
+    ...getWorkflowStage(assignmentType, stage, recordedProgress),
+    label: resolved.label,
+    publicLabel: resolved.publicLabel,
+    description: resolved.description,
+    progress: resolved.progress,
+    tone: resolved.tone,
+    position: resolved.position,
+    total: resolved.total,
+    next: resolved.next,
+    legacy: resolved.legacy,
+  }
 }
 
 export function getDeadlinePresentation({ status, dueDate, dueTime, now = new Date() }: {

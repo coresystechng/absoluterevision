@@ -1,5 +1,5 @@
 import type { PublicAssignmentStatus } from "@/api/public-assignment-status"
-import { getAssignmentWorkflow, getWorkflowStage } from "@/lib/assignment-workflows"
+import { getAssignmentWorkflow, resolveAssignmentProgress } from "@/lib/assignment-workflows"
 import { normalizeAssignmentType } from "@/lib/assignment-types"
 import type { AssignmentProgressStage, AssignmentStatus, AssignmentType } from "@/types"
 
@@ -47,31 +47,46 @@ export function getPublicProgressStages(assignmentType: AssignmentType) {
   }))
 }
 
-export function getPublicStageDetails(assignmentType: AssignmentType, stage: AssignmentProgressStage) {
-  const details = getWorkflowStage(assignmentType, stage)
-  return { label: details.publicLabel, description: details.description, progress: details.progress }
+export function getPublicStageDetails(
+  assignmentType: AssignmentType,
+  stage: AssignmentProgressStage,
+  status: AssignmentStatus = "ongoing",
+  recordedProgress = 0,
+) {
+  const details = resolveAssignmentProgress({ type: assignmentType, status, stage, recordedProgress })
+  return {
+    label: details.publicLabel,
+    description: details.description,
+    progress: details.progress,
+    nextLabel: details.next?.publicLabel ?? null,
+    nextProgress: details.next?.progress ?? null,
+  }
 }
 
 export function getPublicProgress(
   assignmentType: AssignmentType,
   status: AssignmentStatus,
   stage: AssignmentProgressStage,
+  recordedProgress = 0,
 ) {
-  if (status === "not-started") return 0
-  if (status === "completed") return 100
-  return getWorkflowStage(assignmentType, stage).progress
+  return resolveAssignmentProgress({ type: assignmentType, status, stage, recordedProgress }).progress
 }
 
-export function getPublicMilestones(assignment: Pick<PublicAssignmentStatus, "category" | "status" | "progressStage">) {
+export function getPublicMilestones(assignment: Pick<PublicAssignmentStatus, "category" | "status" | "progressStage"> & { progress?: number }) {
   const assignmentType = normalizeAssignmentType(assignment.category)
   const publicProgressStages = getPublicProgressStages(assignmentType)
-  const currentStage = getWorkflowStage(assignmentType, assignment.progressStage)
-  const currentIndex = publicProgressStages.findIndex((stage) => stage.value === currentStage.value)
+  const resolved = resolveAssignmentProgress({
+    type: assignmentType,
+    status: assignment.status,
+    stage: assignment.progressStage,
+    recordedProgress: assignment.progress,
+  })
+  const currentIndex = publicProgressStages.findIndex((stage) => stage.value === resolved.stage)
   return publicProgressStages.map((stage, index) => ({
     ...stage,
     state: assignment.status === "completed"
       ? "complete"
-      : assignment.status === "not-started"
+      : assignment.status === "not-started" || currentIndex < 0
         ? "upcoming"
         : index < currentIndex ? "complete" : index === currentIndex ? "current" : "upcoming",
   }))

@@ -108,8 +108,8 @@ export function workspaceUsers(query: WorkspaceQuery) {
       `INSERT INTO assignments
         (user_id, team_id, assignee_user_id, title, category, priority, status, progress_stage, due_date, progress, notes)
        VALUES
-        ($1, $2, $1, 'Outline research essay', 'Copywriting', 'high', 'ongoing', 'ai-draft', $3, 15, 'Draft thesis and source list before the next study session.'),
-        ($1, $2, $1, 'Complete calculus problem set', 'Assignment', 'medium', 'not-started', 'ai-draft', $4, 0, 'Focus on integration by parts and applications.'),
+        ($1, $2, $1, 'Outline research essay', 'Copywriting', 'high', 'ongoing', 'first-draft', $3, 50, 'Draft thesis and source list before the next study session.'),
+        ($1, $2, $1, 'Complete calculus problem set', 'Assignment', 'medium', 'not-started', 'brief-analysis', $4, 0, 'Focus on integration by parts and applications.'),
         ($1, $2, $1, 'Review biology flashcards', 'Assignment', 'low', 'completed', 'final-review', $5, 100, 'Photosynthesis and cell respiration review complete.')`,
       [
         userId,

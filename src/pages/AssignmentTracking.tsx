@@ -77,11 +77,14 @@ export function AssignmentTracking() {
   const milestones = assignment ? getPublicMilestones(assignment) : []
   const assignmentType = assignment ? normalizeAssignmentType(assignment.category) : null
   const progress = assignment && assignmentType
-    ? getPublicProgress(assignmentType, assignment.status, assignment.progressStage)
+    ? getPublicProgress(assignmentType, assignment.status, assignment.progressStage, assignment.progress)
     : 0
   const statusPresentation = assignment ? getStatusPresentation(assignment.status) : null
   const progressPresentation = assignment && assignmentType
-    ? getProgressPresentation(assignment.status, assignment.progressStage, assignmentType)
+    ? getProgressPresentation(assignment.status, assignment.progressStage, assignmentType, assignment.progress)
+    : null
+  const stageDetails = assignment && assignmentType
+    ? getPublicStageDetails(assignmentType, assignment.progressStage, assignment.status, assignment.progress)
     : null
 
   return (
@@ -139,10 +142,14 @@ export function AssignmentTracking() {
                 <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
                   <div className="grid gap-2">
                     <div className="flex justify-between gap-4 text-sm font-medium">
-                      <span>{getPublicStageDetails(assignmentType!, assignment.progressStage).label}</span>
+                      <span>{stageDetails?.label}</span>
                       <span>{progress}%</span>
                     </div>
-                    <Progress value={progress} tone={progressPresentation!.tone} aria-label="Assignment progress" />
+                    <Progress value={progress} tone={progressPresentation!.tone} aria-label="Assignment progress" aria-valuetext={`${stageDetails?.label ?? "Progress"}, ${progress}%`} />
+                    <p className="text-sm text-muted-foreground">{stageDetails?.description}</p>
+                    {stageDetails?.nextLabel ? (
+                      <p className="text-sm text-muted-foreground">Next: {stageDetails.nextLabel}{stageDetails.nextProgress != null ? ` (${stageDetails.nextProgress}%)` : ""}</p>
+                    ) : null}
                   </div>
                   <div className="sm:min-w-40 sm:text-right">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">Due date</p>

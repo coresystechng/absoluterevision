@@ -37,7 +37,6 @@ import {
   assignmentStatuses,
   getAssignmentProgress,
   getAssignmentProgressStages,
-  normalizeAssignmentProgressStage,
 } from "@/lib/assignment-status"
 import {
   assignmentFileCategories,
@@ -49,9 +48,8 @@ import {
   normalizeAssignmentType,
 } from "@/lib/assignment-types"
 import {
-  getFinalWorkflowStage,
   getInitialWorkflowStage,
-  mapWorkflowStageByPosition,
+  isWorkflowStageForType,
 } from "@/lib/assignment-workflows"
 import type {
   Assignment,
@@ -85,7 +83,7 @@ function getInitialForm(
 ): AssignmentForm {
   const status = assignment?.status ?? "not-started"
   const category = normalizeAssignmentType(assignment?.category)
-  const progressStage = normalizeAssignmentProgressStage(assignment?.progressStage, category)
+  const progressStage = assignment?.progressStage ?? getInitialWorkflowStage(category)
 
   return {
     teamId: assignment?.teamId ?? teamId ?? undefined,
@@ -97,7 +95,7 @@ function getInitialForm(
     progressStage,
     dueDate: assignment?.dueDate ?? "",
     dueTime: assignment?.dueTime ?? "",
-    progress: getAssignmentProgress(status, progressStage, category),
+    progress: getAssignmentProgress(status, progressStage, category, assignment?.progress ?? 0),
     notes: assignment?.notes ?? "",
   }
 }
@@ -129,6 +127,7 @@ export function AssignmentDialog({
   const [selectedFiles, setSelectedFiles] = useState<AssignmentFileUpload[]>([])
   const [isSaving, setIsSaving] = useState(false)
   const [pendingAssignmentType, setPendingAssignmentType] = useState<AssignmentType | null>(null)
+  const [pendingProgressStage, setPendingProgressStage] = useState<string>("")
 
   const assignmentType = normalizeAssignmentType(form.category)
   const progressStages = getAssignmentProgressStages(assignmentType)
@@ -139,23 +138,22 @@ export function AssignmentDialog({
       setFileCategory("brief")
       setSelectedFiles([])
       setPendingAssignmentType(null)
+      setPendingProgressStage("")
     }
   }, [assignment, open, teamId, teamMembers])
 
   const updateStatus = (status: AssignmentStatus) => {
     setForm((current) => {
       const currentType = normalizeAssignmentType(current.category)
-      const progressStage = status === "completed"
-        ? getFinalWorkflowStage(currentType)
-        : status === "not-started"
-          ? getInitialWorkflowStage(currentType)
-          : normalizeAssignmentProgressStage(current.progressStage, currentType)
+      const progressStage = status === "not-started"
+        ? getInitialWorkflowStage(currentType)
+        : current.progressStage ?? getInitialWorkflowStage(currentType)
 
       return {
         ...current,
         status,
         progressStage,
-        progress: getAssignmentProgress(status, progressStage, currentType),
+        progress: getAssignmentProgress(status, progressStage, currentType, current.progress),
       }
     })
   }
@@ -163,27 +161,23 @@ export function AssignmentDialog({
   const updateProgressStage = (progressStage: AssignmentProgressStage) => {
     setForm((current) => {
       const currentType = normalizeAssignmentType(current.category)
-      const normalizedStage = normalizeAssignmentProgressStage(progressStage, currentType)
+      if (!progressStage || !isWorkflowStageForType(currentType, progressStage)) return current
       return {
         ...current,
         status: "ongoing",
-        progressStage: normalizedStage,
-        progress: getAssignmentProgress("ongoing", normalizedStage, currentType),
+        progressStage,
+        progress: getAssignmentProgress("ongoing", progressStage, currentType),
       }
     })
   }
 
-  const applyAssignmentType = (nextType: AssignmentType, resetWorkflow = false) => {
+  const applyAssignmentType = (nextType: AssignmentType, nextStage?: string) => {
     setForm((current) => {
-      const currentType = normalizeAssignmentType(current.category)
-      const mappedStage = resetWorkflow
-        ? getInitialWorkflowStage(nextType)
-        : mapWorkflowStageByPosition(currentType, nextType, current.progressStage)
       const progressStage = current.status === "not-started"
         ? getInitialWorkflowStage(nextType)
-        : current.status === "completed"
-          ? getFinalWorkflowStage(nextType)
-          : mappedStage
+        : nextStage && isWorkflowStageForType(nextType, nextStage)
+          ? nextStage
+          : getInitialWorkflowStage(nextType)
 
       return {
         ...current,
@@ -193,12 +187,14 @@ export function AssignmentDialog({
       }
     })
     setPendingAssignmentType(null)
+    setPendingProgressStage("")
   }
 
   const requestAssignmentTypeChange = (nextType: AssignmentType) => {
     if (nextType === assignmentType) return
-    if (assignment) {
+    if (assignment && form.status !== "not-started") {
       setPendingAssignmentType(nextType)
+      setPendingProgressStage(getInitialWorkflowStage(nextType))
       return
     }
     applyAssignmentType(nextType)
@@ -227,6 +223,10 @@ export function AssignmentDialog({
     event.preventDefault()
     if (!form.title.trim()) {
       toast.error("Title is required")
+      return
+    }
+    if (form.status !== "not-started" && !isWorkflowStageForType(assignmentType, form.progressStage)) {
+      toast.error("Choose a progress stage for this assignment type.")
       return
     }
 
@@ -384,14 +384,24 @@ export function AssignmentDialog({
                 <Label htmlFor="assignment-progress">Progress</Label>
                 <span className="text-sm font-medium">{form.progress}%</span>
               </div>
-              <Select value={form.progressStage} onValueChange={(value) => updateProgressStage(value as AssignmentProgressStage)}>
+              <Select
+                value={form.status === "not-started" ? "not-started" : form.progressStage}
+                onValueChange={(value) => {
+                  if (value && value !== "not-started") updateProgressStage(value)
+                }}
+                disabled={form.status === "completed"}
+              >
                 <SelectTrigger id="assignment-progress">
                   <SelectValue placeholder="Select progress" />
                 </SelectTrigger>
                 <SelectContent>
+                  {form.status === "not-started" ? <SelectItem value="not-started">Not started · 0%</SelectItem> : null}
+                  {form.status !== "not-started" && form.progressStage && !isWorkflowStageForType(assignmentType, form.progressStage) ? (
+                    <SelectItem value={form.progressStage}>Previous stage · {form.progress}%</SelectItem>
+                  ) : null}
                   {progressStages.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
-                      {option.label}
+                      {option.label} · {option.progress}%{option.optional ? " · optional" : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -503,22 +513,34 @@ export function AssignmentDialog({
             <AlertDialogTitle>Change assignment type?</AlertDialogTitle>
             <AlertDialogDescription>
               The progress workflow will change to {pendingAssignmentType ?? "the selected type"}.
-              Keep the current step number to preserve progress, or reset the workflow to its first step.
+              Choose the stage that matches the work already completed for the new type.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {pendingAssignmentType ? (
+            <div className="grid gap-2">
+              <Label htmlFor="assignment-type-stage">New progress stage</Label>
+              <Select value={pendingProgressStage} onValueChange={setPendingProgressStage}>
+                <SelectTrigger id="assignment-type-stage">
+                  <SelectValue placeholder="Select a stage" />
+                </SelectTrigger>
+                <SelectContent>
+                  {getAssignmentProgressStages(pendingAssignmentType).map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label} · {option.progress}%
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className={buttonVariants({ variant: "outline" })}
-              onClick={() => pendingAssignmentType && applyAssignmentType(pendingAssignmentType, true)}
-            >
-              Reset workflow
-            </AlertDialogAction>
-            <AlertDialogAction
               className={buttonVariants()}
-              onClick={() => pendingAssignmentType && applyAssignmentType(pendingAssignmentType)}
+              disabled={!pendingAssignmentType || !pendingProgressStage}
+              onClick={() => pendingAssignmentType && applyAssignmentType(pendingAssignmentType, pendingProgressStage)}
             >
-              Keep current step
+              Confirm stage
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

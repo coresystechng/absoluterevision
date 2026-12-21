@@ -74,6 +74,7 @@ export function AssignmentCard({
     assignment.status,
     assignment.progressStage,
     assignmentType,
+    assignment.progress,
   )
   const priorityPresentation = getPriorityPresentation(assignment.priority)
   const deadlinePresentation = getDeadlinePresentation(assignment)
@@ -117,7 +118,7 @@ export function AssignmentCard({
           <div className="mt-auto grid gap-3">
             <div className="grid gap-1.5">
               <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span>Progress</span>
+                <span className="truncate">{progressPresentation.label}</span>
                 <span className="font-semibold text-foreground">{progress}%</span>
               </div>
               <Progress

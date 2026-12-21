@@ -23,8 +23,8 @@ const user: AuthUser = { id: "user-1", email: "user@example.com", displayName: "
 const assignment: Assignment = {
   id: 42, trackingCode: "AR-111111-222222-333333-902AF8", userId: user.id, teamId: 1, teamName: "Team",
   currentUserRole: "admin", assigneeUserId: user.id, assigneeName: "User", assigneeEmail: user.email,
-  title: "Research brief", category: "Assignment", priority: "high", status: "ongoing", progressStage: "humaned",
-  dueDate: "2026-09-01", dueTime: "12:00", progress: 30, notes: null,
+  title: "Research brief", category: "Assignment", priority: "high", status: "ongoing", progressStage: "content-refinement",
+  dueDate: "2026-09-01", dueTime: "12:00", progress: 60, notes: null,
   createdAt: "2026-08-01T10:00:00Z", updatedAt: "2026-08-01T10:00:00Z",
 }
 
@@ -145,6 +145,7 @@ describe("AssignmentView load states", () => {
     screen.getByRole("combobox", { name: "Status" }).focus(); await interaction.keyboard("{Enter}{End}{Enter}")
     expect(screen.getByRole("combobox", { name: "Status" })).toBeDisabled()
     expect(screen.getByRole("combobox", { name: /Progress/ })).toBeDisabled()
+    expect(screen.getByText(/Stage 4 of 9/)).toBeVisible()
     expect(screen.getByRole("status")).toHaveTextContent(/saving assignment progress/i)
     resolve({ ...assignment, status: "completed", progress: 100 })
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent("Completed"))

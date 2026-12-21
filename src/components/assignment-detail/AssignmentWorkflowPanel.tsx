@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { assignmentStatuses, getAssignmentProgressLabel, getAssignmentProgressStages } from "@/lib/assignment-status"
+import { assignmentStatuses, getAssignmentProgressStages } from "@/lib/assignment-status"
 import { getDeadlinePresentation, getPriorityPresentation, getProgressPresentation, semanticTextClassNames } from "@/lib/assignment-presentation"
 import { normalizeAssignmentType } from "@/lib/assignment-types"
 import type { Assignment, AssignmentProgressStage, AssignmentStatus } from "@/types"
@@ -22,7 +22,9 @@ export function AssignmentWorkflowPanel({ assignment, canManage, saving, error, 
   const deadline = getDeadlinePresentation(assignment)
   const assignmentType = normalizeAssignmentType(assignment.category)
   const progressStages = getAssignmentProgressStages(assignmentType)
-  const progress = getProgressPresentation(assignment.status, assignment.progressStage, assignmentType)
+  const progress = getProgressPresentation(assignment.status, assignment.progressStage, assignmentType, assignment.progress)
+  const progressLocked = assignment.status === "completed"
+  const selectValue = assignment.status === "not-started" ? "not-started" : assignment.progressStage
 
   return (
     <Card>
@@ -46,18 +48,49 @@ export function AssignmentWorkflowPanel({ assignment, canManage, saving, error, 
             </div>
             <div className="grid gap-1">
               <Label htmlFor="assignment-view-progress">Progress</Label>
-              <Select value={assignment.progressStage} onValueChange={(value) => onProgress(value as AssignmentProgressStage)} disabled={saving}>
+              <Select
+                value={selectValue}
+                onValueChange={(value) => {
+                  if (value && value !== "not-started") onProgress(value)
+                }}
+                disabled={saving || progressLocked}
+              >
                 <SelectTrigger id="assignment-view-progress"><SelectValue /></SelectTrigger>
-                <SelectContent>{progressStages.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+                <SelectContent>
+                  {assignment.status === "not-started" ? <SelectItem value="not-started">Not started · 0%</SelectItem> : null}
+                  {progress.legacy && assignment.status !== "not-started" ? (
+                    <SelectItem value={assignment.progressStage}>{progress.label} · {assignment.progress}%</SelectItem>
+                  ) : null}
+                  {progressStages.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label} · {item.progress}%{item.optional ? " · optional" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             </div>
           </div>
         ) : (
-          <p className="text-sm"><span className="text-muted-foreground">Current stage:</span> <span className="font-medium">{getAssignmentProgressLabel(assignment.progressStage, assignmentType)}</span></p>
+          <p className="text-sm"><span className="text-muted-foreground">Current stage:</span> <span className="font-medium">{progress.label}</span></p>
         )}
         <div className="grid gap-2">
-          <div className="flex justify-between text-sm"><span>{progress.label}</span><span>{assignment.progress}%</span></div>
-          <Progress value={assignment.progress} tone={progress.tone} aria-label="Assignment progress" />
+          <div className="flex justify-between gap-3 text-sm">
+            <span>{progress.label}</span>
+            <span>{assignment.progress}%</span>
+          </div>
+          <Progress
+            value={assignment.progress}
+            tone={progress.tone}
+            aria-label="Assignment progress"
+            aria-valuetext={`${progress.label}, ${assignment.progress}%`}
+          />
+          <p className="text-sm text-muted-foreground">
+            {progress.position ? `Stage ${progress.position} of ${progress.total}` : assignment.status === "not-started" ? "No active stage" : "Previous workflow stage"}
+            {progress.next ? ` · Next: ${progress.next.label} (${progress.next.progress}%)` : ""}
+          </p>
+          {progress.legacy && assignment.status === "ongoing" ? (
+            <p className="text-sm text-muted-foreground">This assignment is still on a previous stage. Choose a current stage to continue.</p>
+          ) : null}
         </div>
         {saving ? <p role="status" className="text-sm text-muted-foreground">Saving assignment progress…</p> : null}
         {error ? <p role="alert" className="text-sm text-danger-foreground">The progress change could not be saved. Your last confirmed values are shown.</p> : null}

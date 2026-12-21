@@ -20,8 +20,8 @@ const assignment = {
   reference,
   category: "Assignment",
   status: "ongoing",
-  progressStage: "humaned",
-  progress: 30,
+  progressStage: "content-refinement",
+  progress: 60,
   dueDate: "2026-08-20",
 }
 

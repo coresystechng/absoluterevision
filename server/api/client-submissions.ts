@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 
 import type { ClientSubmission, ClientSubmissionsPage, SubmissionAssignmentInput, SubmissionTeam } from "../../shared/client-submissions.js"
 import { getDocumentUploadSelectionError } from "../../shared/document-uploads.js"
-import { getAssignmentWorkflow, isAssignmentType } from "../../shared/assignment-workflows.js"
+import { getInitialWorkflowStage, isAssignmentType } from "../../shared/assignment-workflows.js"
 import { initFilesDb, query } from "./db.js"
 import { authorizeAssignmentNotifications } from "./assignment-status-notifications.js"
 import { refreshDeadlineReminderClock } from "./deadline-reminder-clock.js"
@@ -348,7 +348,7 @@ export async function convertClientSubmission(user: { id: string; email: string;
   if (!team || !team.members.some((member) => member.userId === input.assigneeUserId)) throw new HttpError(403, "Select a team you administer and one of its members.")
   const { initNotifboxDb } = await import("./notifications.js")
   await initNotifboxDb()
-  const stage = getAssignmentWorkflow(input.category)[0].value
+  const stage = getInitialWorkflowStage(input.category)
   // One statement holds the submission lock and commits the assignment, attachments,
   // conversion marker, and activity together. Repeated clicks cannot duplicate work.
   const rows = await query<{ assignment_id: number }>(`WITH source AS (
