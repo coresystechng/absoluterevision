@@ -64,6 +64,8 @@ type AssignmentFilesProps = {
   allowedCategories?: AssignmentFileCategory[]
   canDownload?: boolean
   canDelete?: boolean
+  canManageFiles?: boolean
+  assignmentLocked?: boolean
 }
 
 type DropboxStatus = {
@@ -129,6 +131,8 @@ export function AssignmentFiles({
   allowedCategories,
   canDownload = true,
   canDelete = true,
+  canManageFiles = false,
+  assignmentLocked = false,
 }: AssignmentFilesProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [readingFile, setReadingFile] = useState<AssignmentFile | null>(null)
@@ -477,7 +481,7 @@ export function AssignmentFiles({
                                       <span className="hidden sm:inline">Download</span>
                                     </Button>
                                   ) : null}
-                                  {canDelete ? (
+                                  {canDelete && (canManageFiles || (!assignmentLocked && file.userId === user.id && ["draft", "final", "other"].includes(file.category))) ? (
                                     <ConfirmDialog
                                       title="Remove file?"
                                       description="This removes the file from Dropbox and the assignment."

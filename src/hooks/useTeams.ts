@@ -38,5 +38,7 @@ export function useTeams(userId: string | null, selectedTeamId?: number | null) 
     },
     addTeamMember: async (teamId: number, email: string) => { await teamsApi.addTeamMember(requireUser(), teamId, email); await refreshTeam(teamId) },
     removeTeamMember: async (teamId: number, memberUserId: string) => { await teamsApi.removeTeamMember(requireUser(), teamId, memberUserId); await refreshTeam(teamId) },
+    promoteTeamMember: async (teamId: number, memberUserId: string) => { await teamsApi.promoteTeamMember(requireUser(), teamId, memberUserId); await refreshTeam(teamId) },
+    demoteTeamAdmin: async (teamId: number, memberUserId: string) => { await teamsApi.demoteTeamAdmin(requireUser(), teamId, memberUserId); await refreshTeam(teamId) },
   }
 }

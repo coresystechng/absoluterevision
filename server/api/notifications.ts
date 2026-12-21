@@ -407,6 +407,18 @@ export async function handleNotificationsRequest(req: ApiRequest, res: ApiRespon
     await handleAssignmentMutation(req, res, user.id)
     return
   }
+  if (view === "assignment-read") {
+    const user = await requireVerifiedUser(req)
+    const { handleAssignmentRead } = await import("./assignment-collaboration.js")
+    await handleAssignmentRead(req, res, user.id)
+    return
+  }
+  if (view === "assignment-collaboration") {
+    const user = await requireVerifiedUser(req)
+    const { handleAssignmentCollaboration } = await import("./assignment-collaboration.js")
+    await handleAssignmentCollaboration(req, res, user.id)
+    return
+  }
   if (view === "push-flush") {
     const user = await requireVerifiedUser(req)
     const { handlePushFlush } = await import("./notification-push.js")

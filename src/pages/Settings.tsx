@@ -124,9 +124,12 @@ export function Settings({
     deleteTeam,
     addTeamMember,
     removeTeamMember,
+    promoteTeamMember,
+    demoteTeamAdmin,
   } = useTeams(user.id, activeTeamId)
   const activeTeam = teams.find((team) => team.id === activeTeamId) ?? teams[0] ?? null
-  const canManageActiveTeam = activeTeam?.role === "admin"
+  const canManageActiveTeam = activeTeam?.role === "admin" || isNotificationsOwner(user.id)
+  const isOwner = isNotificationsOwner(user.id)
 
   useEffect(() => {
     if (teamsLoading) {
@@ -550,6 +553,7 @@ export function Settings({
                           <Pencil className="h-4 w-4" />
                           Edit workspace
                         </DropdownMenuItem>
+                        {isOwner ? (
                         <DropdownMenuItem
                           disabled={teams.length <= 1}
                           aria-describedby={teams.length <= 1 ? "delete-workspace-unavailable" : undefined}
@@ -562,6 +566,7 @@ export function Settings({
                           <Trash2 className="h-4 w-4" />
                           Delete workspace
                         </DropdownMenuItem>
+                        ) : null}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   ) : (
@@ -645,6 +650,12 @@ export function Settings({
                         <Badge variant={member.role === "admin" ? "default" : "secondary"}>
                           {member.role === "admin" ? "Admin" : "Member"}
                         </Badge>
+                        {isOwner && member.role !== "admin" ? (
+                          <Button type="button" variant="ghost" size="sm" onClick={() => void promoteTeamMember(activeTeam!.id, member.userId).then(() => toast.success("Member promoted")).catch(() => toast.error("Could not promote this member."))}>Promote</Button>
+                        ) : null}
+                        {isOwner && member.role === "admin" && member.userId !== user.id ? (
+                          <Button type="button" variant="ghost" size="sm" onClick={() => void demoteTeamAdmin(activeTeam!.id, member.userId).then(() => toast.success("Admin demoted")).catch(() => toast.error("Could not demote this admin."))}>Demote</Button>
+                        ) : null}
                         {canManageActiveTeam && member.role !== "admin" ? (
                           <ConfirmDialog title="Remove team member?" description={`${member.displayName || member.email} will lose access to this workspace.`} confirmLabel="Remove" pendingLabel="Removing..." onConfirm={() => removeMember(member.userId)}>
                             <Button type="button" variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive"><UserMinus className="h-4 w-4" />Remove</Button>

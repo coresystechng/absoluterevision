@@ -1,10 +1,11 @@
-import { getAccessibleAssignment } from "./db.js"
+import { getAccessibleAssignment, query } from "./db.js"
 import {
   getOrCreateAssignmentCategoryFolder,
   getOwnerAccessToken,
   startDropboxUploadSession,
 } from "./dropbox.js"
-import { normalizeAssignmentFileCategory, normalizeEncodedFileName } from "./files.js"
+import { canUploadAssignmentFile, normalizeAssignmentFileCategory, normalizeEncodedFileName } from "./files.js"
+import { actorIsOwner } from "./permissions.js"
 import {
   HttpError,
   getHeader,
@@ -20,15 +21,6 @@ import { requireVerifiedUser } from "./session.js"
 
 const MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 const MAX_CHUNK_BYTES = 3 * 1024 * 1024
-
-function canUploadCategory(input: {
-  userId: string
-  assigneeUserId: string
-  role: "admin" | "member"
-  category: string
-}) {
-  return input.role === "admin" || (input.assigneeUserId === input.userId && input.category === "final")
-}
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
@@ -59,14 +51,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       throw new HttpError(404, "Assignment not found.")
     }
     if (
-      !canUploadCategory({
+      !canUploadAssignmentFile({
         userId,
         assigneeUserId: assignment.assignee_user_id,
         role: assignment.current_user_role,
         category,
+        status: assignment.status,
+        isOwner: actorIsOwner(userId),
       })
     ) {
-      throw new HttpError(403, "Team members can only upload final files for assignments assigned to them.")
+      throw new HttpError(403, "You can only upload eligible files for assignments currently assigned to you.")
     }
 
     const accessToken = await getOwnerAccessToken()
@@ -78,6 +72,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     })
     const session = await startDropboxUploadSession(accessToken, chunk)
 
+    await query(
+      `INSERT INTO assignment_upload_sessions (session_id, assignment_id, user_id, category, file_name)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (session_id) DO UPDATE SET assignment_id = EXCLUDED.assignment_id, user_id = EXCLUDED.user_id`,
+      [session.session_id, assignmentId, userId, category, fileName],
+    )
     sendJson(res, 200, {
       sessionId: session.session_id,
       offset: chunk.byteLength,

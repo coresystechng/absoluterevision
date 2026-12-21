@@ -2,7 +2,9 @@ import { neon } from "@neondatabase/serverless"
 
 import { assignmentEmailSchema } from "./assignment-email-schema.js"
 import { assignmentFileOutboxSchema, publishPendingAssignmentFileNotifications } from "./assignment-file-notifications.js"
+import { migrateCollaborationSchema } from "./collaboration-schema.js"
 import { migrateLegacySchema } from "./legacy-schema.js"
+import { actorIsOwner } from "./permissions.js"
 
 import type { AssignmentFileCategory } from "./files.js"
 
@@ -255,6 +257,7 @@ export function initFilesDb() {
       updated_at TIMESTAMPTZ,
       PRIMARY KEY (migration_id, assignment_id)
     )`)
+    await migrateCollaborationSchema(query)
   })().catch((error) => {
     initPromise = null
     throw error
@@ -278,6 +281,13 @@ export type AssignmentRow = {
   assignee_user_id: string
   current_user_role: "admin" | "member"
   title: string
+  status: string
+  category: string | null
+  progress_stage: string | null
+  progress: number
+  review_state: string | null
+  review_revision: number
+  blocked: boolean
 }
 
 export type AssignmentFileRow = {
@@ -298,6 +308,10 @@ export type AssignmentFileRow = {
   updated_at: Date | string
   assignee_user_id?: string | null
   current_user_role?: "admin" | "member"
+  assignment_status?: string
+  review_state?: string | null
+  replaced_by_file_id?: number | null
+  supersedes_file_id?: number | null
 }
 
 export async function getOwnerConnection() {
@@ -345,15 +359,23 @@ export async function getAccessibleAssignment(userId: string, assignmentId: numb
        a.user_id,
        a.team_id,
        a.assignee_user_id,
-       tm.role AS current_user_role,
-       a.title
+       COALESCE(tm.role, CASE WHEN $3::boolean THEN 'admin' ELSE NULL END) AS current_user_role,
+       a.title,
+       a.status,
+       a.category,
+       a.progress_stage,
+       a.progress,
+       a.review_state,
+       a.review_revision,
+       a.blocked
      FROM assignments a
-     JOIN team_memberships tm
+     LEFT JOIN team_memberships tm
        ON tm.team_id = a.team_id
       AND tm.user_id = $1
      WHERE a.id = $2
+       AND (tm.user_id IS NOT NULL OR $3::boolean)
      LIMIT 1`,
-    [userId, assignmentId],
+    [userId, assignmentId, actorIsOwner(userId)],
   )
   return rows[0] ?? null
 }
@@ -395,6 +417,9 @@ export async function listAssignmentFiles(userId: string, assignmentId: number) 
   if (!assignment) {
     return []
   }
+  if (assignment.current_user_role !== "admin" && assignment.assignee_user_id !== userId && !actorIsOwner(userId)) {
+    return []
+  }
 
   return query<AssignmentFileRow>(
     `SELECT *
@@ -402,6 +427,7 @@ export async function listAssignmentFiles(userId: string, assignmentId: number) 
      WHERE assignment_id = $1
        AND provider = 'dropbox'
        AND status <> 'deleted'
+       AND replaced_by_file_id IS NULL
      ORDER BY created_at DESC, id DESC`,
     [assignmentId],
   )
@@ -413,17 +439,20 @@ export async function getAssignmentFile(userId: string, fileId: number) {
      `SELECT
        f.*,
        a.assignee_user_id,
-       tm.role AS current_user_role
+       a.status AS assignment_status,
+       a.review_state,
+       COALESCE(tm.role, CASE WHEN $3::boolean THEN 'admin' ELSE NULL END) AS current_user_role
      FROM assignment_files f
      JOIN assignments a
        ON a.id = f.assignment_id
-     JOIN team_memberships tm
+     LEFT JOIN team_memberships tm
        ON tm.team_id = a.team_id
       AND tm.user_id = $1
      WHERE f.id = $2
        AND f.provider = 'dropbox'
+       AND (tm.user_id IS NOT NULL OR $3::boolean)
      LIMIT 1`,
-    [userId, fileId],
+    [userId, fileId, actorIsOwner(userId)],
   )
   return rows[0] ?? null
 }
@@ -511,6 +540,27 @@ export async function saveAssignmentFile(input: {
     if (typeof code === "string" && !/^(08|40|57P0[123])/.test(code)) throw error
     return persist()
   })
+  if (rows[0]) {
+    const previous = await query<{ id: number }>(
+      `UPDATE assignment_files
+       SET replaced_by_file_id = $1, updated_at = NOW()
+       WHERE assignment_id = $2
+         AND user_id = $3
+         AND category = $4
+         AND name = $5
+         AND id <> $1
+         AND status = 'ready'
+         AND replaced_by_file_id IS NULL
+       RETURNING id`,
+      [rows[0].id, input.assignmentId, input.userId, input.category, input.name],
+    )
+    if (previous[0]) {
+      await query(
+        `UPDATE assignment_files SET supersedes_file_id = $2, updated_at = NOW() WHERE id = $1`,
+        [rows[0].id, previous[0].id],
+      )
+    }
+  }
   if (ownerUserId && rows[0]) {
     try {
       await publishPendingAssignmentFileNotifications(input.assignmentId, 2)
@@ -530,14 +580,14 @@ export async function markAssignmentFileDeleted(userId: string, fileId: number) 
      SET status = 'deleted',
          updated_at = NOW()
      FROM assignments a
-     JOIN team_memberships tm
+     LEFT JOIN team_memberships tm
        ON tm.team_id = a.team_id
       AND tm.user_id = $1
      WHERE f.assignment_id = a.id
        AND f.id = $2
        AND f.provider = 'dropbox'
-       AND (tm.role = 'admin' OR f.user_id = $1)`,
-    [userId, fileId],
+       AND (tm.role = 'admin' OR f.user_id = $1 OR $3::boolean)`,
+    [userId, fileId, actorIsOwner(userId)],
   )
 }
 

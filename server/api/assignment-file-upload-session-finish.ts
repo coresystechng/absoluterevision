@@ -1,10 +1,11 @@
-import { addAssignmentActivity, getAccessibleAssignment, saveAssignmentFile } from "./db.js"
+import { addAssignmentActivity, getAccessibleAssignment, query, saveAssignmentFile } from "./db.js"
 import {
   finishDropboxUploadSession,
   getOrCreateAssignmentCategoryFolder,
   getOwnerAccessToken,
 } from "./dropbox.js"
-import { normalizeAssignmentFileCategory, normalizeEncodedFileName } from "./files.js"
+import { canUploadAssignmentFile, normalizeAssignmentFileCategory, normalizeEncodedFileName } from "./files.js"
+import { actorIsOwner } from "./permissions.js"
 import {
   HttpError,
   getActorName,
@@ -22,15 +23,6 @@ import { requireVerifiedUser } from "./session.js"
 
 const MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 const MAX_CHUNK_BYTES = 3 * 1024 * 1024
-
-function canUploadCategory(input: {
-  userId: string
-  assigneeUserId: string
-  role: "admin" | "member"
-  category: string
-}) {
-  return input.role === "admin" || (input.assigneeUserId === input.userId && input.category === "final")
-}
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
@@ -72,15 +64,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!assignment) {
       throw new HttpError(404, "Assignment not found.")
     }
+    const sessions = await query<{ assignment_id: number; user_id: string; category: string }>(
+      `SELECT assignment_id, user_id, category FROM assignment_upload_sessions WHERE session_id = $1`,
+      [sessionId],
+    )
+    if (sessions[0] && (sessions[0].user_id !== userId || sessions[0].assignment_id !== assignmentId)) {
+      throw new HttpError(403, "This upload session is no longer valid.")
+    }
     if (
-      !canUploadCategory({
+      !canUploadAssignmentFile({
         userId,
         assigneeUserId: assignment.assignee_user_id,
         role: assignment.current_user_role,
         category,
+        status: assignment.status,
+        isOwner: actorIsOwner(userId),
       })
     ) {
-      throw new HttpError(403, "Team members can only upload final files for assignments assigned to them.")
+      throw new HttpError(403, "You can only upload eligible files for assignments currently assigned to you.")
     }
 
     const accessToken = await getOwnerAccessToken()

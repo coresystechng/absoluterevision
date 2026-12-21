@@ -43,6 +43,11 @@ export type Assignment = {
   dueTime: string | null
   progress: number
   notes: string | null
+  reviewState?: "awaiting-review" | "revision-requested" | null
+  reviewRevision?: number
+  blocked?: boolean
+  blockedReason?: string | null
+  blockedMessage?: string | null
   createdAt: string
   updatedAt: string
 }

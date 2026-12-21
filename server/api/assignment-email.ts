@@ -35,7 +35,10 @@ async function currentRecipient(job: AssignmentEmail) {
       to_char(a.due_date, 'DD Mon YYYY') || COALESCE(to_char(a.due_time, ' · HH24:MI') || ' WAT', '') AS due
     FROM assignment_email_private.deliveries d
     JOIN public.assignments a ON a.id = d.assignment_id AND a.team_id = d.team_id
-      AND a.assignee_user_id = d.recipient_user_id
+      AND (
+        a.assignee_user_id = d.recipient_user_id
+        OR d.kind IN ('review-submitted', 'blocked', 'extension-requested')
+      )
     JOIN public.team_memberships m ON m.team_id = a.team_id AND m.user_id = d.recipient_user_id
     JOIN public.users u ON u.id = m.user_id
     WHERE d.id = $1 AND d.lease_token = $2 AND d.due_at > clock_timestamp()

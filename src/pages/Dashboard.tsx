@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { isNotificationsOwner } from "@/api/notifications"
 import { useAssignments } from "@/hooks/useAssignments"
 import { useTeams } from "@/hooks/useTeams"
 import { uploadAssignmentFileSelection } from "@/lib/assignment-file-uploads"
@@ -166,6 +167,7 @@ export function Dashboard({
   const [searchQuery, setSearchQuery] = useState("")
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [workloadView, setWorkloadView] = useState<"mine" | "team">("mine")
   const [activeTeamId, setActiveTeamId] = useState<number | null>(profile.activeTeamId)
   useEffect(() => { setActiveTeamId(profile.activeTeamId) }, [profile.activeTeamId])
   const actorName = getActorName(user)
@@ -180,7 +182,11 @@ export function Dashboard({
     () => teams.find((team) => team.id === activeTeamId) ?? null,
     [activeTeamId, teams],
   )
-  const canManageActiveTeam = activeTeam?.role === "admin"
+  const canManageActiveTeam = activeTeam?.role === "admin" || isNotificationsOwner(user.id)
+  useEffect(() => {
+    if (canManageActiveTeam) setWorkloadView("team")
+    else if (activeTeam) setWorkloadView("mine")
+  }, [activeTeam, canManageActiveTeam])
   const ownerUserId = import.meta.env.VITE_DROPBOX_OWNER_USER_ID as string | undefined
   const canViewSubmissions = Boolean(ownerUserId && (user.id === ownerUserId || teams.some((team) => team.adminUserId === ownerUserId && team.role === "admin")))
   const newSubmissionsCount = useNewSubmissionsCount(user.id, canViewSubmissions)
@@ -208,9 +214,29 @@ export function Dashboard({
   const filteredAssignments = useMemo(
     () =>
       [...assignments]
+        .filter((assignment) => (workloadView === "team" || assignment.assigneeUserId === user.id))
         .filter((assignment) => matchesDashboardFilters(filters, assignment) && matchesSearch(assignment, searchQuery))
         .sort((a, b) => compareAssignments(a, b, sortField, sortDirection)),
-    [assignments, filters, searchQuery, sortDirection, sortField],
+    [assignments, filters, searchQuery, sortDirection, sortField, user.id, workloadView],
+  )
+  const personalStats = useMemo(() => {
+    const mine = assignments.filter((assignment) => assignment.assigneeUserId === user.id)
+    const today = new Date().toISOString().slice(0, 10)
+    return {
+      assigned: mine.length,
+      dueToday: mine.filter((assignment) => assignment.dueDate === today && assignment.status !== "completed").length,
+      overdue: mine.filter((assignment) => assignment.dueDate && assignment.dueDate < today && assignment.status !== "completed").length,
+      ongoing: mine.filter((assignment) => assignment.status === "ongoing").length,
+      awaitingReview: mine.filter((assignment) => assignment.reviewState === "awaiting-review").length,
+      completed: mine.filter((assignment) => assignment.status === "completed").length,
+    }
+  }, [assignments, user.id])
+  const upcomingDeadlines = useMemo(
+    () => [...assignments]
+      .filter((assignment) => assignment.dueDate && assignment.status !== "completed" && (workloadView === "team" || assignment.assigneeUserId === user.id))
+      .sort((a, b) => `${a.dueDate}${a.dueTime ?? ""}`.localeCompare(`${b.dueDate}${b.dueTime ?? ""}`))
+      .slice(0, 6),
+    [assignments, user.id, workloadView],
   )
   const activeFilters = getActiveFilters(filters)
   const activeFilterCount = activeFilters.length
@@ -283,6 +309,36 @@ export function Dashboard({
             </div>
           ) : null}
         </div>
+
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Assignment workload view">
+          <Button type="button" variant={workloadView === "mine" ? "default" : "outline"} onClick={() => setWorkloadView("mine")}>My assignments</Button>
+          <Button type="button" variant={workloadView === "team" ? "default" : "outline"} onClick={() => setWorkloadView("team")}>Team assignments</Button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            ["Assigned to me", personalStats.assigned],
+            ["Due today", personalStats.dueToday],
+            ["Overdue", personalStats.overdue],
+            ["In progress", personalStats.ongoing],
+            ["Awaiting review", personalStats.awaitingReview],
+            ["Completed", personalStats.completed],
+          ].map(([label, value]) => (
+            <Card key={String(label)}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold">{value}</p></CardContent></Card>
+          ))}
+        </div>
+        {upcomingDeadlines.length > 0 ? (
+          <Card>
+            <CardContent className="grid gap-2 p-4">
+              <h2 className="text-sm font-medium">Upcoming deadlines</h2>
+              {upcomingDeadlines.map((assignment) => (
+                <Link key={assignment.id} to={`/assignments/${assignment.id}`} className="flex items-center justify-between gap-3 text-sm">
+                  <span>{assignment.title}</span>
+                  <span className="text-muted-foreground">{assignment.dueDate}{assignment.dueTime ? ` · ${assignment.dueTime}` : ""}</span>
+                </Link>
+              ))}
+            </CardContent>
+          </Card>
+        ) : null}
 
         <div className="flex flex-col gap-3 sm:flex-row">
           {canViewSubmissions ? (

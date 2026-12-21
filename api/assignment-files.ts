@@ -17,6 +17,8 @@ import {
 } from "../server/api/http.js"
 import { mapAssignmentFile } from "../server/api/responses.js"
 import { requireVerifiedUser } from "../server/api/session.js"
+import { actorIsOwner, permissionActor } from "../server/api/permissions.js"
+import { canDeleteFile } from "../shared/permissions.js"
 
 async function handleGet(req: ApiRequest, res: ApiResponse, userId: string) {
   const assignmentId = Number(getQueryParam(req, "assignmentId"))
@@ -27,6 +29,9 @@ async function handleGet(req: ApiRequest, res: ApiResponse, userId: string) {
   const assignment = await getAccessibleAssignment(userId, assignmentId)
   if (!assignment) {
     throw new HttpError(404, "Assignment not found.")
+  }
+  if (assignment.current_user_role !== "admin" && assignment.assignee_user_id !== userId && !actorIsOwner(userId)) {
+    throw new HttpError(403, "Only team admins or the current assignee can view these files.")
   }
 
   const files = await listAssignmentFiles(userId, assignmentId)
@@ -43,8 +48,15 @@ async function handleDelete(req: ApiRequest, res: ApiResponse, userId: string) {
   if (!file) {
     throw new HttpError(404, "File not found.")
   }
-  if (file.current_user_role !== "admin" && file.user_id !== userId) {
-    throw new HttpError(403, "Only team admins or the uploader can remove this file.")
+  const actor = permissionActor({
+    userId,
+    role: file.current_user_role,
+    assigneeUserId: file.assignee_user_id,
+    status: file.assignment_status ?? "ongoing",
+    reviewState: file.review_state,
+  })
+  if (!canDeleteFile({ ...actor, isOwner: actorIsOwner(userId) }, { userId: file.user_id, category: file.category })) {
+    throw new HttpError(403, "You can only remove eligible files you uploaded before review.")
   }
 
   const accessToken = await getOwnerAccessToken()

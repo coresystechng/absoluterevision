@@ -11,13 +11,14 @@ import type { Assignment, AssignmentProgressStage, AssignmentStatus } from "@/ty
 type AssignmentWorkflowPanelProps = {
   assignment: Assignment
   canManage: boolean
+  canUpdateProgress: boolean
   saving: boolean
   error: boolean
   onStatus: (value: AssignmentStatus) => void
   onProgress: (value: AssignmentProgressStage) => void
 }
 
-export function AssignmentWorkflowPanel({ assignment, canManage, saving, error, onStatus, onProgress }: AssignmentWorkflowPanelProps) {
+export function AssignmentWorkflowPanel({ assignment, canManage, canUpdateProgress, saving, error, onStatus, onProgress }: AssignmentWorkflowPanelProps) {
   const priority = getPriorityPresentation(assignment.priority)
   const deadline = getDeadlinePresentation(assignment)
   const assignmentType = normalizeAssignmentType(assignment.category)
@@ -37,15 +38,19 @@ export function AssignmentWorkflowPanel({ assignment, canManage, saving, error, 
           <div><dt className="text-muted-foreground">Assignee</dt><dd className="mt-1 font-medium">{assignment.assigneeName || assignment.assigneeEmail || "Unassigned"}</dd></div>
           <div className="col-span-2"><dt className="text-muted-foreground">Deadline</dt><dd className={`mt-1 font-medium ${semanticTextClassNames[deadline.tone]}`}>{deadline.label}</dd></div>
         </dl>
-        {canManage ? (
+        {canManage || canUpdateProgress ? (
           <div className="grid gap-4">
-            <div className="grid gap-1">
-              <Label htmlFor="assignment-view-status">Status</Label>
-              <Select value={assignment.status} onValueChange={(value) => onStatus(value as AssignmentStatus)} disabled={saving}>
-                <SelectTrigger id="assignment-view-status"><SelectValue /></SelectTrigger>
-                <SelectContent>{assignmentStatuses.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
+            {canManage ? (
+              <div className="grid gap-1">
+                <Label htmlFor="assignment-view-status">Status</Label>
+                <Select value={assignment.status} onValueChange={(value) => onStatus(value as AssignmentStatus)} disabled={saving}>
+                  <SelectTrigger id="assignment-view-status"><SelectValue /></SelectTrigger>
+                  <SelectContent>{assignmentStatuses.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <p className="text-sm"><span className="text-muted-foreground">Status:</span> <span className="font-medium">{assignment.status === "not-started" ? "Not Started" : assignment.status === "completed" ? "Completed" : "Ongoing"}</span></p>
+            )}
             <div className="grid gap-1">
               <Label htmlFor="assignment-view-progress">Progress</Label>
               <Select
@@ -53,7 +58,7 @@ export function AssignmentWorkflowPanel({ assignment, canManage, saving, error, 
                 onValueChange={(value) => {
                   if (value && value !== "not-started") onProgress(value)
                 }}
-                disabled={saving || progressLocked}
+                disabled={saving || progressLocked || !canUpdateProgress}
               >
                 <SelectTrigger id="assignment-view-progress"><SelectValue /></SelectTrigger>
                 <SelectContent>

@@ -34,7 +34,13 @@ const events = {
   updated: ['Details updated','The assignment details have changed. Review the latest instructions before continuing.'],
   completed: ['Assignment complete','This assignment has been marked complete. You can still open it to review the final files.'],
   reopened: ['Assignment reopened','This assignment is active again. Review the brief for any changes.'],
-  brief: ['New brief file','A file has been added to the brief. Check it for new instructions.']
+  brief: ['New brief file','A file has been added to the brief. Check it for new instructions.'],
+  'review-submitted': ['Work submitted for review','An assignment is ready for your review.'],
+  'revision-requested': ['Revisions requested','An admin asked for changes before this assignment can be completed.'],
+  blocked: ['Assignment blocked','An assignment was flagged as blocked and needs attention.'],
+  'extension-requested': ['Deadline extension requested','A team member asked to change an assignment deadline.'],
+  'extension-approved': ['Extension approved','Your deadline extension was approved.'],
+  'extension-rejected': ['Extension declined','Your deadline extension was not approved.']
 } as const
 
 export type AssignmentKind = keyof typeof events

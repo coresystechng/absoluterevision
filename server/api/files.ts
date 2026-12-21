@@ -21,8 +21,23 @@ export function canDownloadAssignmentFile(input: {
   userId: string
   assigneeUserId: string | null
   role: "admin" | "member" | undefined
+  isOwner?: boolean
 }) {
-  return input.role === "admin" || input.assigneeUserId === input.userId
+  return Boolean(input.isOwner) || input.role === "admin" || input.assigneeUserId === input.userId
+}
+
+export function canUploadAssignmentFile(input: {
+  userId: string
+  assigneeUserId: string | null
+  role: "admin" | "member" | undefined
+  category: string
+  status?: string | null
+  isOwner?: boolean
+}) {
+  const admin = Boolean(input.isOwner) || input.role === "admin"
+  if (admin) return true
+  if (input.status === "completed") return false
+  return input.assigneeUserId === input.userId && ["draft", "final", "other"].includes(input.category)
 }
 
 export function normalizeAssignmentFileCategory(

@@ -1,4 +1,5 @@
 import { HttpError } from "./http.js"
+import { actorIsOwner, configuredOwnerUserId } from "./permissions.js"
 import type { WorkspaceQuery } from "./workspace-transaction.js"
 
 type UserRow = { id: string }
@@ -15,7 +16,7 @@ export function workspaceTeams(query: WorkspaceQuery) {
       [teamId, userId],
     )
 
-    if (!rows[0]) {
+    if (!rows[0] && !actorIsOwner(userId)) {
       throw new HttpError(403, "Only team admins can manage team members.")
     }
   }
@@ -61,6 +62,9 @@ export function workspaceTeams(query: WorkspaceQuery) {
   }
 
   async function deleteTeam(userId: string, teamId: number) {
+    if (!actorIsOwner(userId)) {
+      throw new HttpError(403, "Only the workspace owner can delete a team.")
+    }
     await requireTeamAdmin(userId, teamId)
 
     const remainingTeams = await query<{ team_id: number }>(
@@ -132,6 +136,9 @@ export function workspaceTeams(query: WorkspaceQuery) {
     if (memberUserId === userId) {
       throw new HttpError(400, "You cannot remove yourself from a team you administer.")
     }
+    if (memberUserId === configuredOwnerUserId()) {
+      throw new HttpError(400, "The workspace owner cannot be removed from a team.")
+    }
 
     await query(
       `UPDATE assignments
@@ -150,5 +157,32 @@ export function workspaceTeams(query: WorkspaceQuery) {
     )
   }
 
-  return { createTeam, updateTeamName, deleteTeam, addTeamMember, removeTeamMember }
+  async function setMemberRole(userId: string, teamId: number, memberUserId: string, role: "admin" | "member") {
+    if (!actorIsOwner(userId)) {
+      throw new HttpError(403, "Only the workspace owner can change administrative roles.")
+    }
+    if (memberUserId === configuredOwnerUserId() && role !== "admin") {
+      throw new HttpError(400, "The workspace owner cannot be demoted.")
+    }
+    const membership = await query<{ role: string }>(
+      "SELECT role FROM team_memberships WHERE team_id = $1 AND user_id = $2 LIMIT 1",
+      [teamId, memberUserId],
+    )
+    if (!membership[0]) throw new HttpError(404, "That person is not a member of this team.")
+    if (role === "member") {
+      const admins = await query<{ count: string }>(
+        "SELECT COUNT(*)::text AS count FROM team_memberships WHERE team_id = $1 AND role = 'admin'",
+        [teamId],
+      )
+      if (Number(admins[0]?.count ?? 0) <= 1) {
+        throw new HttpError(400, "Keep at least one team admin to avoid an administrative lockout.")
+      }
+    }
+    await query(
+      "UPDATE team_memberships SET role = $3 WHERE team_id = $1 AND user_id = $2",
+      [teamId, memberUserId, role],
+    )
+  }
+
+  return { createTeam, updateTeamName, deleteTeam, addTeamMember, removeTeamMember, setMemberRole }
 }
