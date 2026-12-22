@@ -17,9 +17,9 @@ describe("public HTML and indexing contracts", () => {
     const html = renderPageHead(template, "/")
     expect(html).toContain("Academic Editing &amp; Proofreading | Absolute Revision</title>")
     expect(html).toContain('name="robots" content="index, follow, max-image-preview:large"')
-    expect(html).toContain('rel="canonical" href="https://absoluterevision.com/"')
-    expect(html).toContain('property="og:url" content="https://absoluterevision.com/"')
-    expect(html).toContain('property="og:image" content="https://absoluterevision.com/social/absolute-revision.png"')
+    expect(html).toContain('rel="canonical" href="https://absoluterevision.vercel.app/"')
+    expect(html).toContain('property="og:url" content="https://absoluterevision.vercel.app/"')
+    expect(html).toContain('property="og:image" content="https://absoluterevision.vercel.app/social/absolute-revision.png"')
     expect(html).toContain('name="twitter:card" content="summary_large_image"')
     expect(html).toContain('property="og:image:width" content="1200"')
     expect(html).toContain('property="og:image:height" content="630"')
@@ -58,10 +58,10 @@ describe("public HTML and indexing contracts", () => {
 
   it("normalizes host, index document, sign-in alias, and trailing slashes", () => {
     expect(deployment.trailingSlash).toBe(false)
-    expect(deployment.redirects).toContainEqual({ source: "/:path*", has: [{ type: "host", value: "www.absoluterevision.com" }], destination: "https://absoluterevision.com/:path*", permanent: true })
+    expect(deployment.redirects.some((rule) => rule.has?.some((condition) => condition.value?.includes("www.")))).toBe(false)
     expect(deployment.redirects).toContainEqual({ source: "/index.html", destination: "/", permanent: true })
     expect(deployment.redirects).toContainEqual({ source: "/sign-in", destination: "/login", permanent: true })
-    expect(getPageMetadata("/sign-in").canonical).toBe("https://absoluterevision.com/login")
+    expect(getPageMetadata("/sign-in").canonical).toBe("https://absoluterevision.vercel.app/login")
   })
 
   it("allows crawlers to read noindex rules and lists only canonical marketing pages", () => {
@@ -71,7 +71,7 @@ describe("public HTML and indexing contracts", () => {
     expect(robots).toContain("Allow: /")
     expect(robots).not.toMatch(/Disallow:\s*\/\S*/)
     expect(robots).toContain(`Sitemap: ${siteMetadata.origin}/sitemap.xml`)
-    expect([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])).toEqual(["https://absoluterevision.com/", "https://absoluterevision.com/pricing"])
+    expect([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])).toEqual(["https://absoluterevision.vercel.app/", "https://absoluterevision.vercel.app/pricing"])
   })
 
   it("provides a real PNG with dimensions matching its metadata", () => {
@@ -97,7 +97,7 @@ describe("public HTML and indexing contracts", () => {
       expect(organization.contactPoint.url).toBe("https://wa.me/2349024364876")
       expect(organization.email).toBe("coresystechng@gmail.com")
       expect(organization.sameAs).toHaveLength(3)
-      expect(schema["@graph"].find((entity: { "@type": string }) => entity["@type"] === "WebPage").url).toBe(`https://absoluterevision.com${path}`)
+      expect(schema["@graph"].find((entity: { "@type": string }) => entity["@type"] === "WebPage").url).toBe(`https://absoluterevision.vercel.app${path}`)
     }
     expect(renderPageHead(template, "/dashboard")).not.toContain("application/ld+json")
   })

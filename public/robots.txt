@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://absoluterevision.com/sitemap.xml
+Sitemap: https://absoluterevision.vercel.app/sitemap.xml

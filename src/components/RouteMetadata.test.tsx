@@ -28,7 +28,7 @@ describe("route metadata", () => {
     await user.click(screen.getByRole("link", { name: "Track" }))
     expect(document.title).toBe("Track Your Assignment | Absolute Revision")
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow")
-    expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute("href", "https://absoluterevision.com/track-assignment")
+    expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute("href", "https://absoluterevision.vercel.app/track-assignment")
     expect(document.querySelector('meta[property="og:title"]')).toHaveAttribute("content", document.title)
     expect(document.head.innerHTML).not.toContain("private-test-value")
     expect(document.head.innerHTML).not.toContain("private-fragment")

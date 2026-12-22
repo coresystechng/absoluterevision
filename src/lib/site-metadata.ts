@@ -3,7 +3,7 @@ import { businessContact, businessSocialProfiles } from "./public-business"
 /** Public brand data shared by the HTML build and client-side navigation. */
 export const siteMetadata = {
   name: "Absolute Revision",
-  origin: "https://absoluterevision.com",
+  origin: "https://absoluterevision.vercel.app",
   title: "Academic Editing & Proofreading | Absolute Revision",
   description:
     "Professional academic editing, proofreading, referencing, and formatting for essays, dissertations, research papers, and journal manuscripts.",
