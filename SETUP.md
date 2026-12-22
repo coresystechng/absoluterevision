@@ -184,8 +184,7 @@ For Neon Auth, add each deployed application origin in **Neon Console > Auth > C
 Examples:
 
 ```bash
-https://absoluterevision.com
-https://www.absoluterevision.com
+https://absoluterevision.vercel.app
 https://your-project.vercel.app
 ```
 
@@ -203,7 +202,7 @@ The worker precaches the public JavaScript graph only. A never-visited private r
 
 ### SEO and social previews
 
-The canonical origin is `https://absoluterevision.com`. Vercel permanently redirects `www.absoluterevision.com` to that host, `/index.html` to `/`, `/sign-in` to `/login`, and the legacy `/pricing.html` URL to `/pricing`, and normalizes trailing slashes. Keep both domains connected to the Vercel project with valid TLS. If a dashboard-level domain redirect exists, it must agree with this configuration to avoid redirect loops.
+The canonical origin is `https://absoluterevision.vercel.app`. Vercel permanently redirects `/index.html` to `/`, `/sign-in` to `/login`, and the legacy `/pricing.html` URL to `/pricing`, and normalizes trailing slashes. Keep the production domain connected to the Vercel project with valid TLS. If a dashboard-level domain redirect exists, it must agree with this configuration to avoid redirect loops.
 
 Shared metadata lives in `src/lib/site-metadata.ts`. The Vite plugin writes initial HTML metadata, including Organization/WebSite/WebPage JSON-LD on public marketing routes, and `RouteMetadata` updates it during client navigation. Utility routes (including upload and tracking) and private app pages have both HTML `noindex` rules and Vercel `X-Robots-Tag` headers. The shared private-assignment shell uses generic metadata without assignment IDs, client information, or a fabricated canonical URL. Never include query parameters, access codes, or session data in SEO metadata.
 

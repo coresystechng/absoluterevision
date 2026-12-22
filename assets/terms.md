@@ -1,6 +1,6 @@
 Terms of Use for Absolute Revision
 
-Introduction: Absolute Revision provides editing, proofreading and formatting services (collectively referred to as "Services") to researchers, authors, students and businesses. These Terms of Use govern your use of our Services and our Website, located at www.absoluterevision.com.
+Introduction: Absolute Revision provides editing, proofreading and formatting services (collectively referred to as "Services") to researchers, authors, students and businesses. These Terms of Use govern your use of our Services and our Website, located at absoluterevision.vercel.app.
 
 Service Description: Our Services are performed by professional editors who are native English speakers with advanced qualifications from top universities in the UK, US, Australia, and Canada. Our editors will revise your document to improve its clarity, grammar, spelling, and overall quality.
 

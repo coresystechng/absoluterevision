@@ -102,7 +102,7 @@ test.describe("static marketing content", () => {
     await expect(page).toHaveTitle("Editing & Proofreading Prices | Absolute Revision")
     for (const price of ["$40", "$113", "$150"]) await expect(page.getByText(price, { exact: false })).toBeVisible()
     await expect(page.getByRole("heading", { name: "Custom projects & papers" })).toBeVisible()
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://absoluterevision.com/pricing")
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://absoluterevision.vercel.app/pricing")
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow, max-image-preview:large")
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
     const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent() ?? "{}")
@@ -176,7 +176,7 @@ test("an installed service worker preserves real unknown-page 404 responses", as
       const html = await document!.text()
       expect(html).toContain(`<title data-site-metadata>${title}</title>`)
       expect(html).toContain(`data-prerendered="${marker}"`)
-      expect(html).toContain(`href="https://absoluterevision.com${route}"`)
+      expect(html).toContain(`href="https://absoluterevision.vercel.app${route}"`)
       expect(html).toContain('name="robots" content="index, follow, max-image-preview:large"')
     }
     const dashboard = await page.goto(productionUrl + "/dashboard")
@@ -235,7 +235,7 @@ test("controlled navigation serves static route documents online and offline", a
         const html = await response!.text()
         expect(html).toContain(`<title data-site-metadata>${title} | Absolute Revision</title>`)
         expect(html).not.toContain("synthetic-private-value")
-        if (canonical) expect(html).toContain(`rel="canonical" href="https://absoluterevision.com${canonical}"`)
+        if (canonical) expect(html).toContain(`rel="canonical" href="https://absoluterevision.vercel.app${canonical}"`)
         else {
           expect(html).not.toContain('rel="canonical"')
           expect(html).not.toContain("/assignments/42")
