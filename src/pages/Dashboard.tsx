@@ -287,7 +287,7 @@ export function Dashboard({
         canViewSubmissions={canViewSubmissions}
         newSubmissionsCount={newSubmissionsCount}
       />
-      <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6">
+      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-3xl font-semibold tracking-normal">Dashboard</h1>
@@ -305,7 +305,7 @@ export function Dashboard({
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Current team
               </p>
-              <p className="mt-1 font-medium text-foreground">{activeTeam.name}</p>
+              <p className="mt-1 font-medium wrap-anywhere text-foreground">{activeTeam.name}</p>
             </div>
           ) : null}
         </div>
@@ -352,7 +352,7 @@ export function Dashboard({
                     className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
                     style={{ backgroundColor: tone.backgroundColor, borderColor: tone.borderColor }}
                   >
-                    <span className="font-medium text-foreground">{assignment.title}</span>
+                    <span className="font-medium wrap-anywhere text-foreground">{assignment.title}</span>
                     <span className="shrink-0 font-medium" style={{ color: tone.color }}>{urgency.label}</span>
                   </Link>
                 )
@@ -365,7 +365,7 @@ export function Dashboard({
           {canViewSubmissions ? (
             <Button asChild variant="outline" className="h-11"><Link to="/client-submissions"><Inbox className="h-4 w-4" />Client submissions<SubmissionsCount count={newSubmissionsCount} /></Link></Button>
           ) : null}
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={searchQuery}
@@ -521,9 +521,9 @@ export function Dashboard({
         ) : error && assignments.length === 0 ? (
           <StatePanel tone="error" title="Could not load assignments" description="Your assignments are temporarily unavailable." primaryAction={{ label: "Try again", onClick: () => void reload() }} live="assertive" />
         ) : filteredAssignments.length > 0 ? (
-          <div className="grid gap-4" aria-busy={isRefreshing || undefined}>
+          <div className="grid grid-cols-1 gap-4" aria-busy={isRefreshing || undefined}>
           {error ? <StatePanel context="inline" tone="warning" title="Could not refresh assignments" description="Showing the last available results." primaryAction={{ label: "Try again", onClick: () => void reload() }} live="polite" /> : null}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filteredAssignments.map((assignment) => (
               <AssignmentCard
                 key={assignment.id}

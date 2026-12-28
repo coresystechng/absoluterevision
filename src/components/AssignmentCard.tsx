@@ -110,12 +110,12 @@ export function AssignmentCard({
           </div>
 
           {assignment.notes ? (
-            <p className="line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">
+            <p className="line-clamp-2 min-h-10 text-sm leading-5 wrap-anywhere text-muted-foreground">
               {assignment.notes}
             </p>
           ) : null}
 
-          <div className="mt-auto grid gap-3">
+          <div className="mt-auto grid grid-cols-1 gap-3">
             <div className="grid gap-1.5">
               <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
                 <span className="truncate">{progressPresentation.label}</span>
