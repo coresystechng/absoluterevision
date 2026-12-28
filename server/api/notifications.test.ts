@@ -97,11 +97,12 @@ describe("private Notifbox PostgreSQL adapter", () => {
     const deadline = Date.parse("2030-01-20T22:59:00Z")
     const offsets = [10080, 5040, 1440, 720, 360, 180, 90, 60, 30, 10, 5]
     await pg.exec(`INSERT INTO team_memberships VALUES (1, 'owner'), (2, 'other');
-      INSERT INTO assignments (id, team_id, status, due_date, deadline_reminders_since) VALUES
-        (101, 1, 'not-started', '2030-01-20', '2030-01-01'),
-        (102, 1, 'completed', '2030-01-20', '2030-01-01'),
-        (103, 2, 'ongoing', '2030-01-20', '2030-01-01'),
-        (104, 1, 'ongoing', NULL, '2030-01-01');`)
+      INSERT INTO team_memberships VALUES (1, 'member');
+      INSERT INTO assignments (id, team_id, status, due_date, deadline_reminders_since, assignee_user_id) VALUES
+        (101, 1, 'not-started', '2030-01-20', '2030-01-01', 'member'),
+        (102, 1, 'completed', '2030-01-20', '2030-01-01', 'member'),
+        (103, 2, 'ongoing', '2030-01-20', '2030-01-01', NULL),
+        (104, 1, 'ongoing', NULL, '2030-01-01', 'member');`)
     const tick = (at: number) => query<{ published: number }>(
       "SELECT notifbox_private.publish_deadline_reminders('owner', $1) AS published", [new Date(at).toISOString()],
     )
@@ -111,9 +112,13 @@ describe("private Notifbox PostgreSQL adapter", () => {
       expect(await tick(at + 50_000)).toEqual([{ published: 1 }])
       expect(await tick(at + 60_000)).toEqual([{ published: 0 }])
     }
-    expect(await tick(deadline)).toEqual([{ published: 0 }])
+    expect(await tick(deadline)).toEqual([{ published: 2 }])
+    expect(await tick(deadline + 60_000)).toEqual([{ published: 0 }])
+    expect(await query(`SELECT workspace_id FROM notifbox_private.notifications
+      WHERE type = 'assignment.overdue' ORDER BY workspace_id`))
+      .toEqual([{ workspace_id: "intake/member" }, { workspace_id: "intake/owner" }])
     expect(await query(`SELECT source_assignment_id AS id, deadline_reminder_minutes AS minutes
-      FROM notifbox_private.notifications ORDER BY sequence_id`)).toEqual(offsets.map(minutes => ({ id: 101, minutes })))
+      FROM notifbox_private.notifications WHERE type = 'assignment.deadline-reminder' ORDER BY sequence_id`)).toEqual(offsets.map(minutes => ({ id: 101, minutes })))
   })
 
   it("skips stale checkpoints and stops queued pushes on completion or deadline edits", async () => {
@@ -172,7 +177,7 @@ describe("private Notifbox PostgreSQL adapter", () => {
         DROP FUNCTION notifbox_private.publish_deadline_reminders(TEXT, TIMESTAMPTZ);`)
       await initializeNotifboxSchema(query, "browser_client", "owner")
       expect(await query(`SELECT version FROM notifbox_private.schema_versions
-        WHERE browser_role = 'browser_client' ORDER BY version`)).toEqual([3, 4, 5, 6].map(version => ({ version })))
+        WHERE browser_role = 'browser_client' ORDER BY version`)).toEqual([3, 4, 5, 6, 7].map(version => ({ version })))
       expect(await query(`SELECT notifbox_private.publish_deadline_reminders('owner', now()) AS published`))
         .toEqual([{ published: 0 }])
     } finally {

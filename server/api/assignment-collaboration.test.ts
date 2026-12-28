@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { initFilesDb } from "./db.js"
+import { createInboxAdapter } from "./notifications.js"
 
 const auth = vi.hoisted(() => ({ requireVerifiedUser: vi.fn() }))
 vi.mock("./session.js", () => auth)
@@ -85,6 +86,13 @@ describe("assignment permissions and collaboration", () => {
       .toEqual([{ status: "ongoing", progress_stage: "content-refinement", progress: 60 }])
     expect((await pg.query("SELECT previous_status, next_status, previous_progress, next_progress FROM assignment_progress_events WHERE assignment_id = 11")).rows)
       .toEqual([{ previous_status: "not-started", next_status: "ongoing", previous_progress: 0, next_progress: 60 }])
+    await pg.exec(`INSERT INTO assignment_activities (assignment_id, user_id, actor_name, action, message)
+      VALUES (11, 'admin', 'Owner', 'updated', 'Owner added a comment')`)
+    const activity = await post("admin", "assignment-read", { action: "activities", id: 11 })
+    expect(activity.body.activities).toEqual([
+      expect.objectContaining({ actor_name: "Member", message: "Member updated the progress of the assignment. Assignment is 60% complete." }),
+      expect.objectContaining({ actor_name: "Admin", message: "Admin added a comment" }),
+    ])
   })
 
   it("rejects forged progress fields, unassigned members, and completed edits", async () => {
@@ -138,6 +146,14 @@ describe("assignment permissions and collaboration", () => {
     expect((await post("member", "assignment-collaboration", { action: "comment", assignmentId: 11, body: "Can you confirm the brief?" })).status).toBe(200)
     const commentId = (await pg.query<{ id: number }>("SELECT id FROM assignment_comments WHERE assignment_id = 11")).rows[0].id
     expect((await post("admin", "assignment-collaboration", { action: "comment", assignmentId: 11, body: "Yes, use the attached brief.", parentId: commentId })).status).toBe(200)
+    const inbox = createInboxAdapter(undefined, { memberInbox: true })
+    for (const recipientId of ["member", "admin"]) {
+      const items = await inbox.listInbox({ workspaceId: `intake/${recipientId}`, recipientId })
+      expect(items.filter((item) => item.type === "assignment.comment")).toEqual([
+        expect.objectContaining({ eventKey: expect.stringMatching(/^assignment\.comment:11:\d+$/) }),
+      ])
+    }
+    expect(await inbox.listInbox({ workspaceId: "intake/other", recipientId: "other" })).toEqual([])
     expect((await post("admin", "assignment-collaboration", { action: "admin-note", assignmentId: 11, body: "Client asked for a quieter tone." })).status).toBe(200)
     expect((await post("member", "assignment-collaboration", { action: "admin-note", assignmentId: 11, body: "Should fail" })).status).toBe(403)
     const memberThread = await post("member", "assignment-collaboration", { action: "thread", assignmentId: 11 })

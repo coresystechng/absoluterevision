@@ -6,7 +6,7 @@ test("dashboard fits the viewport with long assignment text", async ({ page }) =
     id: 42, teamId: 1, teamName: "Editorial", currentUserRole: "admin",
     assigneeUserId: "owner", assigneeEmail: `${"longname".repeat(14)}@example.com`,
     title, category: "Assignment", priority: "high", status: "ongoing",
-    progressStage: "content-refinement", progress: 60, dueDate: "2026-12-29",
+    progressStage: "content-refinement", progress: 60, dueDate: "2026-12-27",
     dueTime: null, notes: `See the brief at https://example.com/${"reference".repeat(16)}`,
   }
 
@@ -41,7 +41,29 @@ test("dashboard fits the viewport with long assignment text", async ({ page }) =
   expect(await pageFits()).toBe(true)
   expect(await card.evaluate((element) => element.scrollWidth === element.clientWidth)).toBe(true)
 
-  await page.getByRole("button", { name: "Show deadlines" }).click()
+  const heading = page.getByRole("heading", { name: "Dashboard" })
+  const alarm = page.getByRole("button", { name: "Show deadlines" })
+  const switchLabel = page.getByText("Show team assignments", { exact: true })
+  const workloadSwitch = page.getByRole("switch", { name: "Show team assignments" })
+  await expect(workloadSwitch).toBeChecked()
+  await switchLabel.click()
+  await expect(workloadSwitch).not.toBeChecked()
+
+  expect(await alarm.evaluate((button) => {
+    const row = button.parentElement!.getBoundingClientRect()
+    return button.getBoundingClientRect().right === row.right
+  })).toBe(true)
+  expect((await alarm.boundingBox())!.y).toBeLessThan((await heading.boundingBox())!.y + 10)
+  if (page.viewportSize()!.width < 640) {
+    expect(await workloadSwitch.evaluate((control) => {
+      const main = control.closest("main")!
+      return control.getBoundingClientRect().right === main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight)
+    })).toBe(true)
+  }
+  await expect(alarm.locator("svg")).toHaveCSS("animation-name", "deadline-wiggle")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await expect(alarm.locator("svg")).toHaveCSS("animation-name", "none")
+  await alarm.click()
   await expect(page.getByRole("heading", { name: "Deadlines" })).toBeVisible()
   await page.getByRole("button", { name: /^Filter/ }).first().click()
   await expect(page.getByRole("combobox", { name: "Sort assignments by" })).toBeVisible()

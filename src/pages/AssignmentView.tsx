@@ -35,9 +35,13 @@ function activityItems(assignment: Assignment, activities: Activity[], name: str
   const values: AssignmentActivityItem[] = activities.map(({ id, actorName, message, createdAt }) => {
     const actor = actorName.trim()
     const prefix = `${actor} `
+    const summary = actor && message.startsWith(prefix) ? message.slice(prefix.length) : null
+    const legacyProgress = summary?.match(/^updated the progress of the assignment from .+ to .+ \((\d+)%\)(?: and started the assignment)?$/)
     return {
       id,
-      message: actor && message.startsWith(prefix) ? `${activityFirstName(actor)} ${message.slice(prefix.length)}` : message,
+      message: legacyProgress
+        ? `${activityFirstName(actor)} updated the progress of the assignment. Assignment is ${legacyProgress[1]}% complete.`
+        : summary ? `${activityFirstName(actor)} ${summary}` : message,
       createdAt,
     }
   })
@@ -121,7 +125,7 @@ export function AssignmentView({ user, onSignOut }: { user: AuthUser; onSignOut:
       : loadState === "not-found" || !assignment ? <main className="mx-auto max-w-6xl px-4 py-6"><StatePanel context="page" title="Assignment not found" description="This assignment does not exist or you do not have access to it." primaryAction={{ label: "Back to dashboard", onClick: () => navigate("/dashboard") }} /></main>
       : <div aria-busy={refreshing || undefined}><DetailPageLayout
           header={<AssignmentPageHeader assignment={assignment} canManage={canManage} onEdit={() => setEditing(true)} onDelete={deleteAssignment} />}
-          primary={<><AssignmentOverview assignment={assignment} />{canUseFiles ? <AssignmentFiles key={`${assignment.id}-${filesVersion}`} assignmentId={assignment.id} user={user} actorName={name} onActivityChange={refreshActivities} canUpload={canUseFiles && assignment.status !== "completed"} allowedCategories={canManage ? undefined : ["draft", "final", "other"]} canDownload={canUseFiles} canDelete={canManage || assignment.assigneeUserId === user.id} canManageFiles={canManage} assignmentLocked={assignment.status === "completed" || assignment.reviewState === "awaiting-review"} /> : null}<AssignmentCollaborationPanel assignment={assignment} canCollaborate={Boolean(capabilities?.canCollaborateOnAssignment)} canManage={canManage} onChanged={async () => { await load(); await refreshActivities() }} />{capabilities?.canViewAssignmentActivity ? <AssignmentActivity items={activityItems(assignment, activities, name)} error={activityError} onRetry={() => void refreshActivities()} /> : null}</>}
+          primary={<><AssignmentOverview assignment={assignment} />{canUseFiles ? <AssignmentFiles key={`${assignment.id}-${filesVersion}`} assignmentId={assignment.id} user={user} actorName={name} onActivityChange={refreshActivities} canUpload={canUseFiles && assignment.status !== "completed"} allowedCategories={canManage ? undefined : ["draft", "final", "other"]} canDownload={canUseFiles} canDelete={canManage || assignment.assigneeUserId === user.id} canManageFiles={canManage} assignmentLocked={assignment.status === "completed" || assignment.reviewState === "awaiting-review"} /> : null}<AssignmentCollaborationPanel key={assignment.id} assignment={assignment} userId={user.id} canCollaborate={Boolean(capabilities?.canCollaborateOnAssignment)} canManage={canManage} onChanged={async () => { await load(); await refreshActivities() }} />{capabilities?.canViewAssignmentActivity ? <AssignmentActivity items={activityItems(assignment, activities, name)} error={activityError} onRetry={() => void refreshActivities()} /> : null}</>}
           rail={<><AssignmentWorkflowPanel assignment={assignment} canManage={canManage} canUpdateProgress={Boolean(capabilities?.canUpdateProgress)} saving={workflowSaving} error={workflowError} onStatus={(value: AssignmentStatus) => void mutateWorkflow(() => assignmentApi.updateStatus(user.id, id, value, name), value === "completed" ? "Marked as complete" : "Assignment updated")} onProgress={(value: AssignmentProgressStage) => void mutateWorkflow(() => assignmentApi.updateProgressStage(user.id, id, value, name), "Progress updated")} />{canManage && tracking ? <AssignmentTrackingPanel assignmentId={assignment.id} reference={tracking.reference} accessCode={tracking.accessCode} onCopyDetails={() => void copyDetails()} onCopyLink={() => void copyLink()} /> : null}<p className="text-xs text-muted-foreground">Created {new Date(assignment.createdAt).toLocaleString()}<br />Updated {new Date(assignment.updatedAt).toLocaleString()}</p></>}
         /><AssignmentDialog open={editing} onOpenChange={setEditing} assignment={assignment} teamId={assignment.teamId} teamMembers={members} canAssign={canManage} onSave={updateAssignment} /></div>}
   </div>

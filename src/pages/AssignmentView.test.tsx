@@ -178,11 +178,13 @@ describe("AssignmentView load states", () => {
     getById.mockResolvedValue(assignment)
     getActivities.mockResolvedValue([
       { id: 2, assignmentId: 42, userId: "u", actorName: "Avery Riley", action: "updated", message: "Avery Riley uploaded Avery Riley.pdf to assignment files", createdAt: "2026-08-03T10:00:00Z" },
+      { id: 3, assignmentId: 42, userId: "u", actorName: "Avery Riley", action: "updated", message: "Avery Riley updated the progress of the assignment from brief-analysis (0%) to brief-analysis (15%) and started the assignment", createdAt: "2026-08-04T10:00:00Z" },
       { id: 1, assignmentId: 42, userId: "u", actorName: "Avery Riley", action: "created", message: "Created from client submission", createdAt: "2026-08-02T10:00:00Z" },
     ])
     renderView(); await screen.findByText("Created from client submission")
     const items = screen.getAllByRole("listitem")
     expect(items[0]).toHaveTextContent("Created from client submission")
     expect(items[1]).toHaveTextContent("Avery uploaded Avery Riley.pdf to assignment files")
+    expect(items[2]).toHaveTextContent("Avery updated the progress of the assignment. Assignment is 15% complete.")
   })
 })

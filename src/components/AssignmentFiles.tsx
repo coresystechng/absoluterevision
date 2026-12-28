@@ -1,6 +1,5 @@
 import { format, parseISO } from "date-fns"
 import {
-  BookOpen,
   Download,
   File,
   FileArchive,
@@ -463,9 +462,8 @@ export function AssignmentFiles({
                               {canDownload || canDelete ? (
                                 <div className="flex shrink-0 flex-wrap justify-end gap-2">
                                   {canDownload && file.status === "ready" && getReaderFormat(file.name) ? (
-                                    <Button variant="outline" size="sm" aria-label="View" title="View" className={compactFileAction} onClick={() => setReadingFile(file)}>
-                                      <BookOpen className="h-4 w-4" />
-                                      <span className="hidden sm:inline">View</span>
+                                    <Button size="sm" className="h-11 flex-1 sm:h-9 sm:flex-none" onClick={() => setReadingFile(file)}>
+                                      View
                                     </Button>
                                   ) : null}
                                   {canDownload ? (

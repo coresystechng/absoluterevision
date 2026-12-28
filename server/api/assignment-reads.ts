@@ -106,10 +106,17 @@ export async function listAssignmentActivities(userId: string, assignmentId: num
   })
   if (!canViewAssignmentActivity(actor)) return []
   return query(
-    `SELECT id, assignment_id, user_id, actor_name, action, message, created_at
-     FROM assignment_activities
-     WHERE assignment_id = $1
-     ORDER BY created_at ASC, id ASC`,
+    `SELECT a.id, a.assignment_id, a.user_id, a.action, a.created_at,
+            CASE WHEN a.actor_name = 'Owner' THEN COALESCE(actor.name, 'Someone') ELSE a.actor_name END AS actor_name,
+            CASE WHEN a.actor_name = 'Owner' AND a.message LIKE 'Owner %'
+                 THEN COALESCE(actor.name, 'Someone') || SUBSTRING(a.message FROM 6)
+                 ELSE a.message END AS message
+     FROM assignment_activities a
+     LEFT JOIN LATERAL (
+       SELECT COALESCE(NULLIF(TRIM(display_name), ''), email) AS name FROM users WHERE id = a.user_id
+     ) actor ON a.actor_name = 'Owner'
+     WHERE a.assignment_id = $1
+     ORDER BY a.created_at ASC, a.id ASC`,
     [assignmentId],
   )
 }

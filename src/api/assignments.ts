@@ -6,7 +6,6 @@ import { initDb, query } from "@/lib/db"
 import { toDateInputValue, toIsoDateTime, toTimeInputValue } from "@/lib/date-values"
 import {
   getAssignmentProgress,
-  getAssignmentProgressLabel,
   getAssignmentStatusLabel,
   normalizeAssignmentStatus,
 } from "@/lib/assignment-status"
@@ -306,10 +305,8 @@ function buildActivityMessages(
   }
 
   if (previous.progressStage !== next.progressStage) {
-    const previousType = normalizeAssignmentType(previous.category)
-    const nextType = normalizeAssignmentType(next.category)
     messages.push(
-      `${actor} updated the progress of the assignment from ${getAssignmentProgressLabel(previous.progressStage, previousType)} to ${getAssignmentProgressLabel(next.progressStage, nextType)}`,
+      `${actor} updated the progress of the assignment. Assignment is ${next.progress}% complete.`,
     )
   }
 

@@ -10,8 +10,9 @@ import {
 import { refreshDeadlineReminderClock } from "./deadline-reminder-clock.js"
 import { authorizeAssignmentNotifications } from "./assignment-status-notifications.js"
 import { initFilesDb, query } from "./db.js"
-import { getActorName, getHeader, getRequestOrigin, HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
+import { getHeader, getRequestOrigin, HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
 import { initNotifboxDb } from "./notifications.js"
+import { getAssignmentActivityActor } from "./assignment-activity-actor.js"
 import { actorIsOwner, configuredOwnerUserId } from "./permissions.js"
 
 const statuses = ["not-started", "ongoing", "completed"]
@@ -228,7 +229,7 @@ async function updateWorkflow(userId: string, id: number, mode: string, values: 
     RETURNING a.id`, [userId, id, status, mode, progressStage, firstStages(), workflows, ownerFlag(userId)])
 }
 
-async function updateAssigneeProgress(userId: string, id: number, values: Record<string, unknown>, actorName: string) {
+async function updateAssigneeProgress(userId: string, id: number, values: Record<string, unknown>) {
   const extra = Object.keys(values).filter((key) => !progressKeys.has(key))
   if (extra.length) throw new HttpError(400, "Progress updates can only change the workflow stage.")
   const progressStage = values.progressStage
@@ -288,11 +289,11 @@ async function updateAssigneeProgress(userId: string, id: number, values: Record
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [id, userId, row.progress_stage, progressStage, row.progress, nextProgress, row.status, nextStatus],
     )
-    const previousLabel = row.progress_stage
+    const actorName = await getAssignmentActivityActor(userId)
     await query(
       `INSERT INTO assignment_activities (assignment_id, user_id, actor_name, action, message)
        VALUES ($1, $2, $3, 'updated', $4)`,
-      [id, userId, actorName, `${actorName} updated the progress of the assignment from ${previousLabel} (${row.progress}%) to ${progressStage} (${nextProgress}%)${row.status === "not-started" ? " and started the assignment" : ""}`],
+      [id, userId, actorName, `${actorName} updated the progress of the assignment. Assignment is ${nextProgress}% complete.`],
     )
   }
   return updated
@@ -338,7 +339,7 @@ export async function handleAssignmentMutation(req: ApiRequest, res: ApiResponse
   const input = values as Record<string, unknown>
   const rows = mode === "create" ? await createAssignment(userId, detailValues(input))
     : mode === "edit" ? await editAssignment(userId, id as number, detailValues({ ...input, allowLegacyStage: true }), input)
-      : mode === "assignee-progress" ? await updateAssigneeProgress(userId, id as number, input, getActorName(req))
+      : mode === "assignee-progress" ? await updateAssigneeProgress(userId, id as number, input)
         : await updateWorkflow(userId, id as number, mode, input)
   if (rows[0] && (mode !== "create" || input.dueDate)) await refreshDeadlineReminderClock()
   sendJson(res, 200, { id: rows[0]?.id ?? null })

@@ -288,13 +288,28 @@ export function Dashboard({
         newSubmissionsCount={newSubmissionsCount}
       />
       <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <div className="flex min-h-11 items-center justify-between gap-3 sm:col-span-2">
             <h1 className="text-3xl font-semibold tracking-normal">Dashboard</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Filter and sort team assignments by the work that matters now.
-            </p>
+            {nearestDeadline ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11 shrink-0"
+                aria-expanded={deadlinesOpen}
+                aria-controls="upcoming-deadlines"
+                aria-label={deadlinesOpen ? "Hide deadlines" : "Show deadlines"}
+                onClick={() => setDeadlinesOpen((open) => !open)}
+                style={{ color: deadlineUrgencyStyle(nearestDeadline.urgency.closeness).color }}
+              >
+                <AlarmClock className={`size-5 ${nearestDeadline.urgency.closeness === 1 ? "motion-safe:animate-deadline-wiggle" : ""}`} />
+              </Button>
+            ) : null}
           </div>
+          <p className="text-sm text-muted-foreground">
+            Filter and sort team assignments by the work that matters now.
+          </p>
           {canManageActiveTeam ? (
             <Button onClick={() => setDialogOpen(true)}>
               <Plus className="h-4 w-4" />
@@ -310,34 +325,16 @@ export function Dashboard({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className={`text-sm ${workloadView === "mine" ? "font-medium text-foreground" : "text-muted-foreground"}`}>My assignments</span>
-            <Switch.Root
-              checked={workloadView === "team"}
-              onCheckedChange={(checked) => setWorkloadView(checked ? "team" : "mine")}
-              aria-label="Show team assignments"
-              className="inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border bg-muted p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
-            >
-              <Switch.Thumb className="block h-4 w-4 rounded-full bg-card shadow-sm data-[state=checked]:translate-x-5 motion-safe:transition-transform" />
-            </Switch.Root>
-            <span className={`text-sm ${workloadView === "team" ? "font-medium text-foreground" : "text-muted-foreground"}`}>Team assignments</span>
-          </div>
-          {nearestDeadline ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="rounded-full"
-              aria-expanded={deadlinesOpen}
-              aria-controls="upcoming-deadlines"
-              aria-label={deadlinesOpen ? "Hide deadlines" : "Show deadlines"}
-              onClick={() => setDeadlinesOpen((open) => !open)}
-              style={deadlineUrgencyStyle(nearestDeadline.urgency.closeness)}
-            >
-              <AlarmClock className="h-4 w-4" />
-            </Button>
-          ) : null}
+        <div className="flex w-full items-center justify-between gap-3 sm:w-fit">
+          <label htmlFor="show-team-assignments" className="cursor-pointer text-sm font-medium">Show team assignments</label>
+          <Switch.Root
+            id="show-team-assignments"
+            checked={workloadView === "team"}
+            onCheckedChange={(checked) => setWorkloadView(checked ? "team" : "mine")}
+            className="inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border bg-muted p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+          >
+            <Switch.Thumb className="block h-4 w-4 rounded-full bg-card shadow-sm data-[state=checked]:translate-x-5 motion-safe:transition-transform" />
+          </Switch.Root>
         </div>
         {deadlinesOpen && upcomingDeadlines.length > 0 ? (
           <Card id="upcoming-deadlines">

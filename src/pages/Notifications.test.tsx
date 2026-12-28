@@ -75,7 +75,7 @@ describe("Notifications", () => {
     expect(screen.getByTestId("path")).toHaveTextContent("/client-submissions")
   })
 
-  it("shows a decorative red dot with a screen reader label until the notification is read", async () => {
+  it("switches the unread red dot to a read green dot with screen reader labels", async () => {
     const user = userEvent.setup()
     renderPage()
     const unreadLabel = await screen.findByText("Unread", { exact: true })
@@ -85,9 +85,11 @@ describe("Notifications", () => {
     expect(screen.queryByText("New", { exact: true })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Mark New client submission as read" }))
-    expect(await screen.findByText("Read", { exact: true })).toBeVisible()
-    expect(dot).not.toBeInTheDocument()
-    expect(unreadLabel).not.toBeInTheDocument()
+    const readLabel = await screen.findByText("Read", { exact: true })
+    expect(readLabel).toHaveClass("sr-only")
+    expect(readLabel.parentElement?.querySelector(".bg-success-foreground")).toHaveAttribute("aria-hidden", "true")
+    expect(readLabel.parentElement?.querySelector(".bg-destructive")).toBeNull()
+    expect(screen.queryByText("Unread", { exact: true })).not.toBeInTheDocument()
   })
 
   it.each([
@@ -97,6 +99,8 @@ describe("Notifications", () => {
     ["details-changed", "Assignment details changed", "44", "The due date changed."],
     ["file-uploaded", "Assignment file uploaded", "45", "A file was added to the assignment."],
     ["reassigned", "Assignment reassigned", "46", "Updated: Assignee"],
+    ["comment", "New assignment comment", "47", "A teammate commented on an assignment."],
+    ["overdue", "Assignment overdue", "48", "This assignment has passed its deadline."],
   ])("opens the affected assignment after marking the %s notification read", async (change, title, assignmentId, body) => {
     const user = userEvent.setup()
     let resolveRead!: (changed: boolean) => void

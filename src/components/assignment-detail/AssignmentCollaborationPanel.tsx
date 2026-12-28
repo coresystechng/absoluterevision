@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { format } from "date-fns"
+import { Send } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -20,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Textarea } from "@/components/ui/textarea"
 import { blockedReasonLabels, blockedReasons } from "@/lib/permissions"
 import { getFinalWorkflowStage } from "@/lib/assignment-workflows"
 import { normalizeAssignmentType } from "@/lib/assignment-types"
@@ -28,6 +31,7 @@ import type { Assignment } from "@/types"
 type ThreadComment = {
   id: number
   parent_id: number | null
+  user_id: string
   body: string
   actor_name: string
   created_at: string
@@ -43,11 +47,13 @@ type ExtensionRequest = {
 
 export function AssignmentCollaborationPanel({
   assignment,
+  userId,
   canCollaborate,
   canManage,
   onChanged,
 }: {
   assignment: Assignment
+  userId: string
   canCollaborate: boolean
   canManage: boolean
   onChanged: () => void | Promise<void>
@@ -57,11 +63,15 @@ export function AssignmentCollaborationPanel({
   const [extensions, setExtensions] = useState<ExtensionRequest[]>([])
   const [comment, setComment] = useState("")
   const [replyTo, setReplyTo] = useState<number | null>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const messageList = useRef<HTMLDivElement>(null)
+  const [sending, setSending] = useState(false)
   const [note, setNote] = useState("")
   const [revision, setRevision] = useState("")
   const [blockReason, setBlockReason] = useState<(typeof blockedReasons)[number]>("missing-lecture-materials")
   const [blockMessage, setBlockMessage] = useState("")
-  const [extensionDate, setExtensionDate] = useState("")
+  const [requestedDate, setRequestedDate] = useState("")
+  const extensionDate = requestedDate || format(new Date(), "yyyy-MM-dd")
   const [extensionReason, setExtensionReason] = useState("")
   const [error, setError] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -88,6 +98,10 @@ export function AssignmentCollaborationPanel({
   }, [assignment.id, canCollaborate, canManage])
 
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    const list = messageList.current
+    if (list) list.scrollTop = list.scrollHeight
+  }, [comments])
 
   const run = async (work: () => Promise<unknown>, success: string) => {
     try {
@@ -105,7 +119,7 @@ export function AssignmentCollaborationPanel({
   return (
     <Card>
       <CardHeader><CardTitle>Collaboration</CardTitle></CardHeader>
-      <CardContent className="grid gap-5">
+      <CardContent className="grid grid-cols-1 gap-5">
         <div className="flex flex-wrap gap-2">
           {assignment.reviewState === "awaiting-review" ? <Badge variant="warning">Awaiting Review</Badge> : null}
           {assignment.reviewState === "revision-requested" ? <Badge variant="danger">Revision Requested</Badge> : null}
@@ -139,7 +153,7 @@ export function AssignmentCollaborationPanel({
 
         {canCollaborate && assignment.status !== "completed" ? (
           <div className="grid gap-2">
-            <Label htmlFor="block-reason">Flag as blocked</Label>
+            <Label htmlFor="block-reason">Report an issue</Label>
             <Select value={blockReason} onValueChange={(value) => setBlockReason(value as typeof blockReason)}>
               <SelectTrigger id="block-reason"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -147,8 +161,8 @@ export function AssignmentCollaborationPanel({
               </SelectContent>
             </Select>
             <Input value={blockMessage} onChange={(event) => setBlockMessage(event.target.value)} placeholder="Optional explanation. Do not include passwords." />
-            <Button type="button" variant="outline" onClick={() => void run(() => flagAssignmentBlocked(assignment.id, blockReason, blockMessage), "Assignment flagged as blocked")}>
-              Flag as blocked
+            <Button type="button" variant="outline" onClick={() => void run(() => flagAssignmentBlocked(assignment.id, blockReason, blockMessage), "Issue reported")}>
+              Report an issue
             </Button>
             {canManage && assignment.blocked ? (
               <Button type="button" variant="outline" onClick={() => void run(() => resolveAssignmentBlock(assignment.id), "Blocker resolved")}>
@@ -159,11 +173,15 @@ export function AssignmentCollaborationPanel({
         ) : null}
 
         {canCollaborate && assignment.status !== "completed" ? (
-          <div className="grid gap-2">
+          <div className="grid grid-cols-1 gap-2">
             <Label htmlFor="extension-date">Request deadline extension</Label>
-            <Input id="extension-date" type="date" value={extensionDate} onChange={(event) => setExtensionDate(event.target.value)} />
+            <Input id="extension-date" type="date" className="min-w-0 max-w-full appearance-none [&::-webkit-date-and-time-value]:text-left" value={extensionDate} onChange={(event) => setRequestedDate(event.target.value)} />
             <Input value={extensionReason} onChange={(event) => setExtensionReason(event.target.value)} placeholder="Why the deadline needs to change" />
-            <Button type="button" variant="outline" onClick={() => void run(() => requestDeadlineExtension(assignment.id, extensionDate, assignment.dueTime, extensionReason), "Extension requested")}>
+            <Button type="button" variant="outline" onClick={() => void run(async () => {
+              await requestDeadlineExtension(assignment.id, extensionDate, assignment.dueTime, extensionReason)
+              setRequestedDate("")
+              setExtensionReason("")
+            }, "Extension requested")}>
               Request extension
             </Button>
             {extensions.filter((item) => item.status === "pending").map((item) => (
@@ -180,24 +198,45 @@ export function AssignmentCollaborationPanel({
           </div>
         ) : null}
 
-        <div className="grid gap-3">
-          <h3 className="text-sm font-medium">Comments</h3>
-          {comments.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : comments.map((item) => (
-            <div key={item.id} className={`rounded-md border p-3 text-sm ${item.parent_id ? "ml-4" : ""}`}>
-              <p className="font-medium">{item.actor_name}</p>
-              <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{item.body}</p>
-              <Button type="button" variant="ghost" size="sm" className="mt-2 px-0" onClick={() => setReplyTo(item.id)}>
-                Reply
-              </Button>
+        <section className="grid grid-cols-1 gap-3" aria-labelledby="assignment-comments">
+          <h3 id="assignment-comments" className="text-sm font-medium">Comments</h3>
+          <div className="min-w-0 rounded-lg border bg-surface-inset">
+            <div ref={messageList} tabIndex={comments.length ? 0 : undefined} role="region" aria-label="Comment history" className="grid max-h-96 gap-3 overflow-y-auto p-3">
+              {comments.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : comments.map((item) => {
+                const ownMessage = item.user_id === userId
+                const parent = comments.find((entry) => entry.id === item.parent_id)
+                return (
+                  <div key={item.id} className={`grid min-w-0 max-w-[90%] gap-1 rounded-xl border px-3 py-2 text-sm wrap-anywhere ${ownMessage ? "justify-self-end rounded-br-sm bg-accent" : "justify-self-start rounded-bl-sm bg-card"}`}>
+                    <p className="text-xs font-medium">{ownMessage ? "You" : item.actor_name}</p>
+                    {parent ? <p className="border-l-2 pl-2 text-xs text-muted-foreground">Reply to {parent.actor_name}<span className="line-clamp-1">{parent.body}</span></p> : null}
+                    <p className="whitespace-pre-wrap">{item.body}</p>
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      <time dateTime={item.created_at}>{format(new Date(item.created_at), "d MMM, h:mm a")}</time>
+                      <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => { setReplyTo(item.id); composer.current?.focus() }}>Reply</Button>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
-          ))}
-          <Label htmlFor="assignment-comment">{replyTo ? "Reply to comment" : "Add a comment or reply"}</Label>
-          {replyTo ? <p className="text-xs text-muted-foreground">Replying to comment #{replyTo}. <button type="button" className="underline" onClick={() => setReplyTo(null)}>Cancel reply</button></p> : null}
-          <Input id="assignment-comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Ask a question or share an update. Use @name to mention a teammate." />
-          <Button type="button" onClick={() => void run(async () => { await addAssignmentComment(assignment.id, comment, replyTo); setComment(""); setReplyTo(null) }, "Comment added")}>
-            Send comment
-          </Button>
-        </div>
+            <form className="grid gap-2 border-t p-3" onSubmit={(event) => {
+              event.preventDefault()
+              if (!comment.trim() || sending) return
+              setSending(true)
+              void run(async () => {
+                await addAssignmentComment(assignment.id, comment, replyTo)
+                setComment("")
+                setReplyTo(null)
+              }, "Comment added").finally(() => setSending(false))
+            }}>
+              <Label htmlFor="assignment-comment" className="sr-only">{replyTo ? "Reply to comment" : "Write a comment"}</Label>
+              {replyTo ? <p className="text-xs wrap-anywhere text-muted-foreground">Replying to {comments.find((item) => item.id === replyTo)?.actor_name ?? "a comment"}. <button type="button" className="underline" onClick={() => setReplyTo(null)}>Cancel reply</button></p> : null}
+              <div className="flex items-end gap-2">
+                <Textarea ref={composer} id="assignment-comment" rows={2} className="min-h-11 min-w-0 resize-none bg-card" value={comment} onChange={(event) => setComment(event.target.value)} disabled={sending} placeholder="Write a message. Use @name to mention someone." />
+                <Button type="submit" size="icon" className="h-11 w-11 shrink-0" aria-label="Send comment" disabled={!comment.trim() || sending}><Send className="size-4" /></Button>
+              </div>
+            </form>
+          </div>
+        </section>
 
         {canManage ? (
           <div className="grid gap-2">

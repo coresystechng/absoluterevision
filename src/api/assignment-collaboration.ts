@@ -1,3 +1,4 @@
+import { requestNotificationPushFlush } from "@/api/notification-push"
 import { bearerFetch } from "@/api/notifications"
 
 async function collaborationRequest(body: Record<string, unknown>) {
@@ -17,8 +18,10 @@ export function getAssignmentThread(assignmentId: number) {
   return collaborationRequest({ action: "thread", assignmentId })
 }
 
-export function addAssignmentComment(assignmentId: number, body: string, parentId?: number | null) {
-  return collaborationRequest({ action: "comment", assignmentId, body, parentId: parentId ?? null })
+export async function addAssignmentComment(assignmentId: number, body: string, parentId?: number | null) {
+  const result = await collaborationRequest({ action: "comment", assignmentId, body, parentId: parentId ?? null })
+  requestNotificationPushFlush(assignmentId)
+  return result
 }
 
 export function addAdminNote(assignmentId: number, body: string) {

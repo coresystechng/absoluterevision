@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { ArrowLeft, Bell, CheckCheck, Inbox, Loader2, RefreshCw, X } from "lucide-react"
+import { format } from "date-fns"
 import { toast } from "sonner"
 
 import { createNotificationsClient, notificationsChangedEvent, type NotificationItem, type NotificationPage } from "@/api/notifications"
 import { Navbar } from "@/components/Navbar"
 import { StatePanel } from "@/components/StatePanel"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -15,7 +15,7 @@ import type { AuthUser } from "@/types"
 
 function formatNotificationDate(value: string) {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+  return Number.isNaN(date.getTime()) ? value : format(date, "d MMM, h:mm a")
 }
 
 function notificationLink(item: NotificationItem) {
@@ -28,12 +28,17 @@ function notificationLink(item: NotificationItem) {
     item.type !== "assignment.reassigned" &&
     item.type !== "assignment.handoff" &&
     item.type !== "assignment.deadline-reminder" &&
+    item.type !== "assignment.overdue" &&
+    item.type !== "assignment.comment" &&
+    item.type !== "assignment.mention" &&
     item.type !== "assignment.file-uploaded"
   ) return null
 
   // Notifbox exposes the event key but has no dedicated assignment ID field.
   const [type, assignmentId, transitionId, ...extra] = item.eventKey.split(":")
-  if (type !== item.type || !assignmentId || !/^[1-9]\d*$/.test(assignmentId) || !Number.isSafeInteger(Number(assignmentId)) || !transitionId || extra.length) return null
+  const legacyCommentKey = (type === "assignment.comment" || type === "assignment.mention") &&
+    extra.length === 1 && /^\d+$/.test(extra[0])
+  if (type !== item.type || !assignmentId || !/^[1-9]\d*$/.test(assignmentId) || !Number.isSafeInteger(Number(assignmentId)) || !transitionId || (extra.length && !legacyCommentKey)) return null
   return `/assignments/${assignmentId}`
 }
 
@@ -151,7 +156,7 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
   return (
     <div className="min-h-screen bg-background">
       <Navbar user={user} onSignOut={onSignOut} />
-      <main className="mx-auto grid max-w-4xl gap-6 px-4 py-6">
+      <main className="mx-auto grid max-w-4xl grid-cols-1 gap-6 px-4 py-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <Button asChild variant="ghost" size="sm" className="mb-3"><Link to="/dashboard"><ArrowLeft className="h-4 w-4" />Dashboard</Link></Button>
@@ -175,23 +180,34 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
             {page?.items.map((item) => {
               const href = notificationLink(item)
               const opensSubmission = item.type === "submission.ready"
-              const actionBusy = busy?.endsWith(`:${item.id}`)
               return (
                 <Card key={item.id} className={item.readAt ? undefined : "border-primary/40"}>
-                  <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <CardHeader className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 p-4 pb-2">
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {href && opensSubmission ? <button type="button" className="text-left text-lg font-semibold underline-offset-4 hover:underline" onClick={() => void openNotification(item, href)} disabled={busy !== null || isLoading}>{item.title}</button> : <h2 className="text-lg font-semibold">{item.title}</h2>}
-                        {item.readAt ? <Badge variant="secondary">Read</Badge> : <><StatusDot /><span className="sr-only">Unread</span></>}
+                      <div className="flex items-center gap-2">
+                        {href && opensSubmission ? <button type="button" className="text-left text-lg font-semibold wrap-anywhere underline-offset-4 hover:underline" onClick={() => void openNotification(item, href)} disabled={busy !== null || isLoading}>{item.title}</button> : <h2 className="text-lg font-semibold wrap-anywhere">{item.title}</h2>}
+                        <StatusDot className={item.readAt ? "bg-success-foreground" : undefined} />
+                        <span className="sr-only">{item.readAt ? "Read" : "Unread"}</span>
                       </div>
-                      <p className="mt-1 text-xs text-muted-foreground">{formatNotificationDate(item.createdAt)}</p>
+                      <time className="block text-xs text-muted-foreground" dateTime={item.createdAt}>{formatNotificationDate(item.createdAt)}</time>
                     </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="-mt-2 -mr-2"
+                      disabled={busy !== null || isLoading}
+                      onClick={() => void runAction(item.id, "dismiss")}
+                      aria-label={`Dismiss ${item.title}`}
+                    >
+                      {busy === `dismiss:${item.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+                    </Button>
                   </CardHeader>
-                  <CardContent className="grid gap-4">
-                    {item.body ? <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.body}</p> : null}
+                  <CardContent className="grid grid-cols-1 gap-2 px-4 pb-4 pt-0">
+                    {item.body ? <p className="whitespace-pre-wrap text-sm leading-5 wrap-anywhere text-muted-foreground">{item.body}</p> : null}
                     <div className="flex flex-wrap items-center gap-2">
                       {href && !opensSubmission ? (
-                        <Button asChild variant="outline" size="sm">
+                        <Button asChild size="sm">
                           <Link to={href} aria-disabled={busy !== null || isLoading || undefined} onClick={(event) => {
                             if (busy !== null || isLoading) {
                               event.preventDefault()
@@ -203,8 +219,7 @@ export function Notifications({ user, onSignOut }: { user: AuthUser; onSignOut: 
                           }}>View assignment</Link>
                         </Button>
                       ) : null}
-                      {!item.readAt ? <Button variant="ghost" size="sm" disabled={busy !== null || isLoading} onClick={() => void runAction(item.id, "markRead")} aria-label={`Mark ${item.title} as read`}>{actionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}Mark read</Button> : null}
-                      <Button variant="ghost" size="sm" disabled={busy !== null || isLoading} onClick={() => void runAction(item.id, "dismiss")} aria-label={`Dismiss ${item.title}`}>{actionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}Dismiss</Button>
+                      {!item.readAt ? <Button variant="ghost" size="sm" disabled={busy !== null || isLoading} onClick={() => void runAction(item.id, "markRead")} aria-label={`Mark ${item.title} as read`}>{busy === `markRead:${item.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}Mark read</Button> : null}
                     </div>
                   </CardContent>
                 </Card>

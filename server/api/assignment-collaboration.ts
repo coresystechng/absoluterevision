@@ -3,8 +3,9 @@ import { getFinalWorkflowStage, isAssignmentType } from "../../shared/assignment
 import { refreshDeadlineReminderClock } from "./deadline-reminder-clock.js"
 import { getAssignmentForUser, listAssignmentActivities, listAssignmentsForUser } from "./assignment-reads.js"
 import { initFilesDb, query } from "./db.js"
-import { HttpError, getActorName, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
+import { HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
 import { initNotifboxDb } from "./notifications.js"
+import { getAssignmentActivityActor } from "./assignment-activity-actor.js"
 import { actorIsOwner, permissionActor } from "./permissions.js"
 
 const mentionPattern = /@([a-zA-Z0-9._-]{2,64})/g
@@ -69,23 +70,23 @@ async function notifyTeamAdmins(assignmentId: number, teamId: number, actorId: s
   }
 }
 
-async function notifyUser(assignmentId: number, teamId: number, recipient: string, type: string, title: string, body: string) {
+async function notifyUser(assignmentId: number, teamId: number, recipient: string, type: string, title: string, body: string, eventId = Date.now()) {
   const eligible = await query<{ user_id: string }>(
     `SELECT user_id FROM team_memberships WHERE team_id = $1 AND user_id = $2`,
     [teamId, recipient],
   )
   if (!eligible[0]) return
-  const eventKey = `${type}:${assignmentId}:${recipient}:${Date.now()}`
+  const eventKey = `${type}:${assignmentId}:${eventId}`
   await query(
     `SELECT notifbox_private.publish_notification($1, $2, $3, $4, $5, ARRAY[$6]::text[])`,
     [`intake/${recipient}`, eventKey, type, title, body, recipient],
-  ).catch(() => undefined)
+  ).catch(() => console.error("assignment_notification_publish_failed", type))
   await query(
     `UPDATE notifbox_private.notifications
      SET source_assignment_id = $1, source_assignment_team_id = $2
      WHERE workspace_id = $3 AND event_key = $4`,
     [assignmentId, teamId, `intake/${recipient}`, eventKey],
-  ).catch(() => undefined)
+  ).catch(() => console.error("assignment_notification_link_failed", type))
 }
 
 async function queueEmail(assignmentId: number, teamId: number, actorId: string, recipientId: string, kind: string) {
@@ -109,8 +110,8 @@ async function queueAdminEmails(assignmentId: number, teamId: number, actorId: s
   }
 }
 
-async function notifyMentions(assignmentId: number, teamId: number, actorId: string, mentions: string[]) {
-  if (!mentions.length) return
+async function notifyMentions(assignmentId: number, teamId: number, actorId: string, mentions: string[], commentId: number) {
+  if (!mentions.length) return new Set<string>()
   const members = await query<{ user_id: string; display_name: string | null; email: string }>(
     `SELECT m.user_id, u.display_name, u.email
      FROM team_memberships m JOIN users u ON u.id = m.user_id
@@ -127,8 +128,9 @@ async function notifyMentions(assignmentId: number, teamId: number, actorId: str
     })
     if (!match || match.user_id === actorId || notified.has(match.user_id)) continue
     notified.add(match.user_id)
-    await notifyUser(assignmentId, teamId, match.user_id, "assignment.mention", "You were mentioned", "A teammate mentioned you on an assignment.")
+    await notifyUser(assignmentId, teamId, match.user_id, "assignment.mention", "You were mentioned", "A teammate mentioned you on an assignment.", commentId)
   }
+  return notified
 }
 
 export async function handleAssignmentRead(req: ApiRequest, res: ApiResponse, userId: string) {
@@ -158,7 +160,6 @@ export async function handleAssignmentCollaboration(req: ApiRequest, res: ApiRes
   if (!positiveId(assignmentId)) throw new HttpError(400, "Choose a valid assignment.")
   await initNotifboxDb()
   const { assignment, actor } = await loadActor(userId, assignmentId as number)
-  const actorName = getActorName(req)
   const action = body.action
 
   if (action === "thread") {
@@ -192,9 +193,11 @@ export async function handleAssignmentCollaboration(req: ApiRequest, res: ApiRes
     return
   }
 
-  if (!canCollaborateOnAssignment(actor) && action !== "thread") {
+  if (!canCollaborateOnAssignment(actor)) {
     throw new HttpError(403, "Only the current assignee or a team admin can collaborate on this assignment.")
   }
+
+  const actorName = await getAssignmentActivityActor(userId)
 
   if (action === "comment") {
     const text = cleanText(body.body)
@@ -218,13 +221,20 @@ export async function handleAssignmentCollaboration(req: ApiRequest, res: ApiRes
       [assignmentId, userId, parentId, text, mentions],
     )
     await addActivity(assignmentId as number, userId, actorName, `${actorName} added a comment`)
-    if (assignment.assignee_user_id !== userId) {
-      await notifyUser(assignmentId as number, assignment.team_id, assignment.assignee_user_id, "assignment.comment", "New assignment comment", "A team member commented on your assignment.")
-    } else {
-      await notifyTeamAdmins(assignmentId as number, assignment.team_id, userId, "assignment.comment", "New assignment comment", "The assignee commented on an assignment.")
+    const commentId = rows[0].id
+    const mentioned = await notifyMentions(assignmentId as number, assignment.team_id, userId, mentions, commentId)
+    const recipients = await query<{ user_id: string }>(
+      `SELECT user_id FROM team_memberships
+       WHERE team_id = $1 AND user_id <> $2 AND (role = 'admin' OR user_id = $3 OR user_id = $4)`,
+      [assignment.team_id, userId, assignment.assignee_user_id, process.env.DROPBOX_OWNER_USER_ID?.trim() || null],
+    )
+    for (const recipient of recipients) {
+      if (!mentioned.has(recipient.user_id)) {
+        await notifyUser(assignmentId as number, assignment.team_id, recipient.user_id, "assignment.comment",
+          "New assignment comment", "A teammate commented on an assignment.", commentId)
+      }
     }
-    await notifyMentions(assignmentId as number, assignment.team_id, userId, mentions)
-    sendJson(res, 200, { id: rows[0]?.id ?? null })
+    sendJson(res, 200, { id: commentId })
     return
   }
 

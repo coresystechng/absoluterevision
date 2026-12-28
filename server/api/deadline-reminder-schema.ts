@@ -1,5 +1,6 @@
 export const deadlineReminderType = "assignment.deadline-reminder"
 export const deadlineReminderTitle = "Deadline approaching"
+export const overdueType = "assignment.overdue"
 
 const offsets = new Map([
   [10080, "7 days"], [5040, "3 days and 12 hours"], [1440, "24 hours"],
@@ -17,13 +18,16 @@ const deadlineAt = "(a.due_date + COALESCE(a.due_time, TIME '23:59')) AT TIME ZO
 export const nextDeadlineReminderAt = `(
   SELECT extract(epoch FROM min(checkpoint.at))::DOUBLE PRECISION * 1000
   FROM public.assignments a
-  JOIN public.team_memberships m ON m.team_id = a.team_id AND m.user_id = $1
-  CROSS JOIN (VALUES ${[...offsets.keys()].map(minutes => `(${minutes})`).join(", ")}) offsets(minutes)
+  CROSS JOIN (VALUES (0), ${[...offsets.keys()].map(minutes => `(${minutes})`).join(", ")}) offsets(minutes)
   CROSS JOIN LATERAL (SELECT (${deadlineAt}) - make_interval(mins => offsets.minutes) AS at) checkpoint
   WHERE a.status IN ('not-started', 'ongoing')
     AND a.due_date BETWEEN (statement_timestamp() AT TIME ZONE 'Africa/Lagos')::DATE
       AND (statement_timestamp() AT TIME ZONE 'Africa/Lagos')::DATE + 8
     AND checkpoint.at > statement_timestamp() AND checkpoint.at >= a.deadline_reminders_since
+    AND EXISTS (
+      SELECT 1 FROM public.team_memberships m WHERE m.team_id = a.team_id
+        AND (m.user_id = $1 OR (offsets.minutes = 0 AND m.user_id = a.assignee_user_id))
+    )
 )`
 
 export const deadlineReminderAllowed = `(n.type <> '${deadlineReminderType}' OR (
@@ -33,6 +37,12 @@ export const deadlineReminderAllowed = `(n.type <> '${deadlineReminderType}' OR 
       AND a.deadline_reminders_since = n.deadline_reminder_epoch
       AND a.team_id = n.source_assignment_team_id
   )
+)) AND (n.type <> '${overdueType}' OR EXISTS (
+  SELECT 1 FROM public.assignments a WHERE a.id = n.source_assignment_id
+    AND a.status IN ('not-started', 'ongoing')
+    AND a.team_id = n.source_assignment_team_id
+    AND a.deadline_reminders_since = n.deadline_reminder_epoch
+    AND ${deadlineAt} <= clock_timestamp()
 ))`
 
 export const deadlineReminderSchema = `
@@ -108,6 +118,37 @@ export const deadlineReminderSchema = `
           deadline_reminder_minutes = v_assignment.minutes, deadline_reminder_epoch = v_assignment.deadline_reminders_since,
           deadline_reminder_expires_at = v_assignment.expires_at
         WHERE workspace_id = v_workspace AND event_key = v_assignment.key AND source_assignment_id IS NULL;
+        IF FOUND THEN
+          v_count := v_count + 1;
+        END IF;
+      END LOOP;
+      -- Overdue notices stay in the inbox and catch up if a scheduled tick was missed.
+      FOR v_assignment IN
+        SELECT a.id, a.team_id, a.deadline_reminders_since, m.user_id AS recipient, event.key
+        FROM public.assignments a
+        JOIN public.team_memberships m ON m.team_id = a.team_id AND m.user_id IN (p_owner, a.assignee_user_id)
+        CROSS JOIN LATERAL (
+          SELECT '${overdueType}:' || a.id || ':' || extract(epoch FROM ${deadlineAt})::BIGINT AS key
+        ) event
+        WHERE a.status IN ('not-started', 'ongoing')
+          AND a.due_date <= (p_at AT TIME ZONE 'Africa/Lagos')::DATE
+          AND ${deadlineAt} <= p_at
+          AND NOT EXISTS (
+            SELECT 1 FROM notifbox_private.notifications n
+            WHERE n.workspace_id = 'intake/' || m.user_id AND n.event_key = event.key
+          )
+        ORDER BY a.due_date, a.id, m.user_id
+        LIMIT (100 - v_count) FOR UPDATE OF a SKIP LOCKED
+      LOOP
+        PERFORM notifbox_private.publish_notification(
+          'intake/' || v_assignment.recipient, v_assignment.key, '${overdueType}',
+          'Assignment overdue', 'This assignment has passed its deadline.', ARRAY[v_assignment.recipient]
+        );
+        UPDATE notifbox_private.notifications
+        SET source_assignment_id = v_assignment.id, source_assignment_team_id = v_assignment.team_id,
+            deadline_reminder_epoch = v_assignment.deadline_reminders_since
+        WHERE workspace_id = 'intake/' || v_assignment.recipient AND event_key = v_assignment.key
+          AND source_assignment_id IS NULL;
         IF FOUND THEN
           v_count := v_count + 1;
         END IF;

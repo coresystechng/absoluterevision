@@ -3,7 +3,7 @@ import { createPushDispatcher, createPushHandler, createWebPushSender } from "@c
 import { drainAssignmentEmail } from "./assignment-email.js"
 import { assignmentHandoffBody, assignmentHandoffTitle, assignmentHandoffType, visibleAssignmentNotification } from "./assignment-status-notifications.js"
 import { query as defaultQuery } from "./db.js"
-import { deadlineReminderAllowed, deadlineReminderBody, deadlineReminderTitle, deadlineReminderType } from "./deadline-reminder-schema.js"
+import { deadlineReminderAllowed, deadlineReminderBody, deadlineReminderTitle, deadlineReminderType, overdueType } from "./deadline-reminder-schema.js"
 import { getHeader, getRequestOrigin, HttpError, readJsonBody, requireMethod, sendJson, type ApiRequest, type ApiResponse } from "./http.js"
 import { initNotifboxDb, visibleNotification } from "./notifications.js"
 
@@ -98,6 +98,9 @@ const pushCopy = new Map([
   ["assignment.status-changed", ["Assignment status changed", "An assignment moved to a different status."]],
   ["assignment.progress-changed", ["Assignment progress updated", "An assignment moved to a different stage."]],
   ["assignment.details-changed", ["Assignment details updated", "Details on an assignment were updated."]],
+  ["assignment.comment", ["New assignment comment", "A teammate commented on an assignment."]],
+  ["assignment.mention", ["You were mentioned", "A teammate mentioned you on an assignment."]],
+  [overdueType, ["Assignment overdue", "An assignment has passed its deadline."]],
   ["assignment.file-uploaded", ["Assignment file uploaded", "A file was added to an assignment."]],
   ["submission.ready", ["New client submission", "A submission is ready for review."]],
 ])
@@ -125,7 +128,7 @@ export function createPushDrain(config: PushConfig, owner: string | undefined, s
           JOIN notifbox_private.push_devices device ON device.id = d.device_id
           JOIN notifbox_private.notifications n ON n.workspace_id = d.workspace_id AND n.id = d.notification_id
           WHERE ((d.workspace_id = $1 AND d.recipient_id = $2) OR (
-              n.type = '${assignmentHandoffType}' AND d.workspace_id = 'intake/' || d.recipient_id
+              n.type IN ('${assignmentHandoffType}', 'assignment.comment', 'assignment.mention', '${overdueType}') AND d.workspace_id = 'intake/' || d.recipient_id
             ))
             AND device.origin = $3 AND device.vapid_public_key = $4
             AND d.due_at <= now()
@@ -135,7 +138,7 @@ export function createPushDrain(config: PushConfig, owner: string | undefined, s
               WHERE a.id = n.source_assignment_id AND a.team_id = n.source_assignment_team_id AND m.user_id = $6
             ))
             AND ($7::uuid IS NULL OR n.source_submission_id = $7)
-            AND (NOT $8::boolean OR n.type = '${deadlineReminderType}')
+            AND (NOT $8::boolean OR n.type IN ('${deadlineReminderType}', '${overdueType}'))
           ORDER BY CASE WHEN $8::boolean AND n.deadline_reminder_expires_at <= now() THEN 1 ELSE 0 END,
             CASE WHEN $5::integer IS NOT NULL AND n.type = '${assignmentHandoffType}' THEN 0 ELSE 1 END,
             d.due_at, d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
