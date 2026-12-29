@@ -5,12 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Login } from "@/pages/Login"
 
-const { signIn, toastError } = vi.hoisted(() => ({ signIn: vi.fn(), toastError: vi.fn() }))
+const { signIn, toastError, session } = vi.hoisted(() => ({
+  signIn: vi.fn(),
+  toastError: vi.fn(),
+  session: { isPending: false, data: null },
+}))
 
 vi.mock("@/lib/auth", () => ({
   isNeonAuthConfigured: true,
   getNeonAuthClient: () => ({
-    useSession: () => ({ isPending: false, data: null }),
+    useSession: () => session,
     signIn: { email: signIn },
   }),
 }))
@@ -21,16 +25,18 @@ const destination = "/assignments/42?view=activity"
 const assign = vi.fn()
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window")!
 
-function submitSignIn() {
+function submitSignIn(rememberMe = false) {
   render(<MemoryRouter initialEntries={[{ pathname: "/login", state: { from: destination } }]}><Login /></MemoryRouter>)
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: credentials.email } })
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: credentials.password } })
+  if (rememberMe) fireEvent.click(screen.getByRole("checkbox", { name: "Remember me for 7 days" }))
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
 }
 
 describe("email sign-in", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    session.isPending = false
     // jsdom Location methods cannot be replaced directly.
     const browser = new Proxy(window, {
       get(target, property) {
@@ -53,7 +59,7 @@ describe("email sign-in", () => {
     submitSignIn()
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expected))
-    expect(signIn).toHaveBeenCalledWith({ ...credentials, callbackURL: destination })
+    expect(signIn).toHaveBeenCalledWith({ ...credentials, callbackURL: destination, rememberMe: false })
     expect(assign).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled()
   })
@@ -74,6 +80,11 @@ describe("email sign-in", () => {
       error: new TypeError("Failed to fetch"),
       expected: "Something went wrong. Try again.",
     },
+    {
+      detail: "a request timeout",
+      error: new DOMException("The request timed out", "TimeoutError"),
+      expected: "The sign-in service took too long to respond. Try again.",
+    },
   ])("stays on the form when the Neon SDK throws $detail", async ({ error, expected }) => {
     signIn.mockRejectedValue(error)
     submitSignIn()
@@ -89,5 +100,14 @@ describe("email sign-in", () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(destination))
     expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it("can request a persistent session while the previous session check is pending", async () => {
+    session.isPending = true
+    signIn.mockResolvedValue({ data: {}, error: null })
+    submitSignIn(true)
+
+    expect(signIn).toHaveBeenCalledWith({ ...credentials, callbackURL: destination, rememberMe: true })
+    await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(destination))
   })
 })

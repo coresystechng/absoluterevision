@@ -22,11 +22,16 @@ const Notifications = lazy(() => import("@/pages/Notifications").then((module) =
 
 const DocumentUpload = lazy(() => import("@/pages/DocumentUpload").then((module) => ({ default: module.DocumentUpload })))
 
-const Login = lazy(() => import("@/pages/Login").then((module) => ({ default: module.Login })))
+const loadLogin = () => import("@/pages/Login")
+const Login = lazy(() => loadLogin().then((module) => ({ default: module.Login })))
 
 const Settings = lazy(() => import("@/pages/Settings").then((module) => ({ default: module.Settings })))
 
-const Protected = lazy(() => import("@/components/ProtectedRoute").then((module) => ({ default: module.ProtectedRoute })))
+const Protected = lazy(() => {
+  // A signed-out deep link can load the login form while the route guard loads.
+  void loadLogin().catch(() => undefined)
+  return import("@/components/ProtectedRoute").then((module) => ({ default: module.ProtectedRoute }))
+})
 
 export default function App() {
   const { pathname } = useLocation()

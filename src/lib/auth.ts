@@ -7,7 +7,7 @@ export const isNeonAuthConfigured = Boolean(authUrl)
 
 export const neonAuthClient = isNeonAuthConfigured
   ? createAuthClient(authUrl!, {
-      adapter: BetterAuthReactAdapter(),
+      adapter: BetterAuthReactAdapter({ fetchOptions: { timeout: 15_000 } }),
     })
   : null
 

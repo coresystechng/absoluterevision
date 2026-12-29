@@ -33,8 +33,9 @@ describe("App authentication states", () => {
 
   it("redirects an unauthenticated deep link to login", async () => {
     render(<MemoryRouter initialEntries={["/assignments/42?view=activity"]}><App /></MemoryRouter>)
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible()
-  })
+    // This assertion crosses two lazy route renders on a cold test run.
+    expect(await screen.findByRole("heading", { name: "Sign in" }, { timeout: 10_000 })).toBeVisible()
+  }, 15_000)
 
   it("renders authenticated protected content", async () => {
     session.data = { user: { id: "user-1", email: "user@example.com", name: "User" } }

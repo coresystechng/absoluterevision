@@ -10,7 +10,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { getNeonAuthClient, isNeonAuthConfigured } from "@/lib/auth"
-import { RoutePending } from "@/components/RoutePending"
 
 import logoImage from "../../img/icon.png"
 import { businessContact } from "@/lib/public-business"
@@ -55,6 +54,7 @@ function LoginForm() {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [rememberMe, setRememberMe] = useState(false)
   const [accessToken, setAccessToken] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [inviteMessage, setInviteMessage] = useState("")
@@ -64,11 +64,7 @@ function LoginForm() {
     ? requestedDestination
     : "/dashboard"
 
-  if (session.isPending) {
-    return <RoutePending label="Checking your session" />
-  }
-
-  if (session.data && !isSubmitting && !pendingEnrollment) {
+  if (!session.isPending && session.data && !isSubmitting && !pendingEnrollment) {
     return <Navigate to={destination} replace />
   }
 
@@ -109,6 +105,7 @@ function LoginForm() {
           email,
           password,
           callbackURL: destination,
+          rememberMe,
         })
         if (result.error) {
           toast.error(result.error.message || signInFailureMessage)
@@ -122,6 +119,9 @@ function LoginForm() {
         setInviteMessage(error.message)
       } else if (!isSignUp && isAuthApiError(error) && typeof error.status === "number" && error.status >= 400 && error.status < 500) {
         toast.error(error.message || signInFailureMessage)
+      } else if (typeof error === "object" && error !== null && "name" in error &&
+        (error.name === "AbortError" || error.name === "TimeoutError")) {
+        toast.error("The sign-in service took too long to respond. Try again.")
       } else {
         toast.error("Something went wrong. Try again.")
       }
@@ -204,6 +204,19 @@ function LoginForm() {
                   disabled={Boolean(pendingEnrollment)}
                 />
               </div>
+
+              {!isSignUp ? (
+                <Label className="flex w-fit cursor-pointer items-center gap-2 leading-6">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    checked={rememberMe}
+                    onChange={(event) => setRememberMe(event.target.checked)}
+                    disabled={isSubmitting}
+                  />
+                  Remember me for 7 days
+                </Label>
+              ) : null}
 
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting ? "Please wait..." : pendingEnrollment ? "Finish joining team" : isSignUp ? "Create account" : "Sign in"}
