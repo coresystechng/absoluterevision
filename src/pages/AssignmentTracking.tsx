@@ -26,7 +26,7 @@ import {
   normalizeTrackingReference,
 } from "@/lib/public-assignment-status"
 
-import logoImage from "../../img/icon.png"
+import { PublicHeader } from "@/components/PublicHeader"
 
 const { email: supportEmail, phoneDisplay, whatsappHref } = businessContact
 
@@ -89,12 +89,12 @@ export function AssignmentTracking() {
 
   return (
     <div id="top" className="min-h-screen bg-background">
-      <header className="border-b bg-background">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <Link to="/" className="flex min-w-0 items-center gap-2 font-semibold"><img src={logoImage} alt="" className="h-8 w-8 shrink-0 object-contain" /><span className="truncate">Absolute Revision</span></Link>
-          <div className="flex shrink-0 gap-2"><Button variant="ghost" size="sm" asChild><Link to="/">Home</Link></Button><Button size="sm" asChild><Link to="/document-upload">Submit manuscript</Link></Button></div>
+      <PublicHeader className="bg-background" containerClassName="max-w-5xl md:h-[3.75rem]">
+        <div className="flex shrink-0 gap-2">
+          <Button variant="ghost" size="sm" asChild><Link to="/">Home</Link></Button>
+          <Button size="sm" asChild><Link to="/document-upload">Submit manuscript</Link></Button>
         </div>
-      </header>
+      </PublicHeader>
 
       <main className="mx-auto grid max-w-3xl gap-6 px-4 py-10 sm:py-16">
         <section className="grid gap-3">

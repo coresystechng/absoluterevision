@@ -14,6 +14,7 @@ import {
 } from "lucide-react"
 
 import { PublicFooter } from "@/components/PublicFooter"
+import { PublicHeader } from "@/components/PublicHeader"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -22,8 +23,6 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { businessContact } from "@/lib/public-business"
-
-import logoImage from "../../img/icon.png"
 
 const documentUploadUrl = "/document-upload"
 const { email: supportEmail, phoneDisplay, whatsappHref } = businessContact
@@ -123,39 +122,30 @@ const faqs = [
 export function Landing() {
   return (
     <main id="top" className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <a href="#top" className="flex items-center gap-2 font-semibold">
-            <img src={logoImage} alt="" className="h-8 w-8 object-contain" />
-            <span>Absolute Revision</span>
-          </a>
-
-          <nav className="hidden items-center gap-6 text-sm text-muted-foreground md:flex" aria-label="Primary">
-            {navLinks.map((link) => (
-              link.href.startsWith("#") ? (
-                <a key={link.href} href={link.href} className="transition-colors hover:text-foreground">
-                  {link.label}
-                </a>
-              ) : (
-                <Link key={link.href} to={link.href} className="transition-colors hover:text-foreground">
-                  {link.label}
-                </Link>
-              )
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" asChild className="hidden sm:inline-flex">
-              <Link to="/login">Sign in</Link>
-            </Button>
-            <Button asChild>
-              <Link to="/track-assignment">
-                Track assignment
+      <PublicHeader className="sticky top-0 bg-background/95 backdrop-blur">
+        <nav className="flex items-center gap-6 text-sm text-muted-foreground" aria-label="Primary">
+          {navLinks.map((link) => (
+            link.href.startsWith("#") ? (
+              <a key={link.href} href={link.href} className="transition-colors hover:text-foreground">
+                {link.label}
+              </a>
+            ) : (
+              <Link key={link.href} to={link.href} className="transition-colors hover:text-foreground">
+                {link.label}
               </Link>
-            </Button>
-          </div>
+            )
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" asChild>
+            <Link to="/login">Sign in</Link>
+          </Button>
+          <Button asChild>
+            <Link to="/track-assignment">Track assignment</Link>
+          </Button>
         </div>
-      </header>
+      </PublicHeader>
 
       <section className="relative min-h-[78svh] overflow-hidden border-b">
         <img
