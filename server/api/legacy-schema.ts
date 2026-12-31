@@ -215,10 +215,11 @@ export async function migrateLegacySchema(query: SchemaQuery) {
         WHEN 'copy-writing' THEN 'Copywriting'
         WHEN 'dissertation' THEN 'Dissertation'
         WHEN 'presentation' THEN 'Presentation'
+        WHEN 'website' THEN 'Website'
         ELSE 'Assignment'
       END
       WHERE category IS NULL
-        OR category NOT IN ('Design', 'Copywriting', 'Dissertation', 'Assignment', 'Presentation')
+        OR category NOT IN ('Design', 'Copywriting', 'Dissertation', 'Assignment', 'Presentation', 'Website')
     `)
     await query(`
       UPDATE assignments

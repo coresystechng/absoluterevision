@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test"
 
-test("dashboard fits the viewport with long assignment text", async ({ page }) => {
-  const title = "ResearchBrief".repeat(12)
+const title = "ResearchBrief".repeat(12)
+
+test.beforeEach(async ({ page }) => {
   const assignment = {
     id: 42, teamId: 1, teamName: "Editorial", currentUserRole: "admin",
     assigneeUserId: "owner", assigneeEmail: `${"longname".repeat(14)}@example.com`,
@@ -27,14 +28,24 @@ test("dashboard fits the viewport with long assignment text", async ({ page }) =
   ` }))
   await page.route("**/src/api/teams.ts*", (route) => route.fulfill({ contentType: "application/javascript", body: `
     export const getTeams = async () => [{ id: 1, name: 'Editorial', adminUserId: 'owner', role: 'admin' }];
-    export const getTeamMembers = async () => [];
+    export const getTeamMembers = async () => [
+      { userId: 'owner', displayName: 'Owner', role: 'admin' },
+      { userId: 'editor', displayName: 'Editor', role: 'member' },
+    ];
   ` }))
   await page.route("**/src/api/assignments.ts*", (route) => route.fulfill({ contentType: "application/javascript", body: `
     export const getAll = async () => ${JSON.stringify([assignment])};
+    export const create = async (userId, input) => ({
+      ...input, id: 43, userId, teamName: 'Editorial', currentUserRole: 'admin',
+      assigneeName: input.assigneeUserId === 'editor' ? 'Editor' : 'Owner',
+    });
   ` }))
   await page.route((url) => url.pathname.startsWith("/api/"), (route) => route.fulfill({ json: { count: 0 } }))
 
   await page.goto("/dashboard")
+})
+
+test("dashboard fits the viewport with long assignment text", async ({ page }) => {
   const card = page.getByRole("link", { name: `Open ${title}`, exact: true })
   await expect(card).toBeVisible()
   const pageFits = () => page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)
@@ -68,4 +79,29 @@ test("dashboard fits the viewport with long assignment text", async ({ page }) =
   await page.getByRole("button", { name: /^Filter/ }).first().click()
   await expect(page.getByRole("combobox", { name: "Sort assignments by" })).toBeVisible()
   expect(await pageFits()).toBe(true)
+})
+
+test("admins can delegate a Website job, skip stages and filter for it", async ({ page }) => {
+  await page.getByRole("button", { name: "New assignment" }).click()
+  const dialog = page.getByRole("dialog")
+  const labels = await dialog.locator("label").allTextContents()
+  await dialog.getByLabel("Title").fill("Update homepage banner")
+  await dialog.getByRole("combobox", { name: "Type", exact: true }).click()
+  await page.getByRole("option", { name: "Website" }).click()
+  await expect(dialog.locator("label")).toHaveText(labels)
+  await dialog.getByRole("combobox", { name: "Assignee" }).click()
+  await page.getByRole("option", { name: "Editor" }).click()
+  await dialog.getByRole("combobox", { name: "Progress" }).click()
+  await page.getByRole("option", { name: /Testing & QA.*75%/ }).click()
+  await dialog.getByRole("button", { name: "Save assignment" }).click()
+
+  const card = page.getByRole("link", { name: "Open Update homepage banner" })
+  await expect(card).toContainText("Editor")
+  await expect(card.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "Testing & QA, 75%")
+  await page.getByRole("button", { name: /^Filter/ }).first().click()
+  await page.getByRole("button", { name: /Filter by assignment type/ }).click()
+  await page.getByRole("menuitemcheckbox", { name: "Website" }).click()
+  await page.keyboard.press("Escape")
+  await expect(card).toBeVisible()
+  await expect(page.getByRole("link", { name: `Open ${title}` })).toHaveCount(0)
 })

@@ -37,6 +37,20 @@ describe("public tracking helpers", () => {
     expect(getPublicProgress("Dissertation", "ongoing", "ai-draft", 15)).toBe(15)
   })
 
+  it("shows Website milestones and client-friendly progress", () => {
+    expect(getPublicProgressStages("Website").map(({ label, progress }) => [label, progress])).toEqual([
+      ["Reviewing requirements", 10], ["Preparing website changes", 25], ["Updating the website", 50],
+      ["Website testing", 75], ["Website refinement", 85], ["Final quality check", 95],
+    ])
+    expect(getPublicStageDetails("Website", "testing-qa")).toMatchObject({
+      label: "Website testing", progress: 75, nextLabel: "Website refinement", nextProgress: 85,
+    })
+    expect(getPublicMilestones({ category: "Website", status: "ongoing", progressStage: "testing-qa" }).map(({ state }) => state))
+      .toEqual(["complete", "complete", "complete", "current", "upcoming", "upcoming"])
+    expect(getPublicProgress("Website", "not-started", "requirements-review")).toBe(0)
+    expect(getPublicProgress("Website", "completed", "final-review")).toBe(100)
+  })
+
   it("formats null due dates safely", () => {
     expect(formatPublicDueDate(null)).toBe("No due date available")
   })

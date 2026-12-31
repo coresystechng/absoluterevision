@@ -67,6 +67,13 @@ describe("public assignment status", () => {
     })
   })
 
+  it("reports Website stages with their canonical progress", async () => {
+    db.query.mockResolvedValue([row({ category: "Website", progress_stage: "testing-qa", progress: 12 })])
+    await expect(getPublicAssignmentStatus(reference, accessCode)).resolves.toMatchObject({
+      category: "Website", progressStage: "testing-qa", progress: 75,
+    })
+  })
+
   it("maps unambiguous Assignment legacy stages and retains ambiguous Dissertation progress", async () => {
     db.query.mockResolvedValueOnce([row({ progress_stage: "humaned", progress: 30 })])
       .mockResolvedValueOnce([row({ category: "Dissertation", progress_stage: "humaned", progress: 30 })])

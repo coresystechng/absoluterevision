@@ -6,6 +6,7 @@ import {
   normalizeDashboardFilters,
 } from "@/lib/dashboard-preferences"
 import type { Assignment } from "@/types"
+import { assignmentTypeValues } from "@/lib/assignment-workflows"
 
 const assignment: Assignment = {
   id: 1,
@@ -66,10 +67,17 @@ describe("dashboard filter preferences", () => {
 
   it("normalizes selecting every option back to all", () => {
     expect(normalizeDashboardFilters({
-      types: ["Design", "Copywriting", "Dissertation", "Assignment", "Presentation"],
+      types: [...assignmentTypeValues],
       priorities: ["high", "medium", "low"],
       statuses: ["not-started", "ongoing", "completed"],
     })).toEqual(defaultDashboardFilters)
+  })
+
+  it("includes Website in saved filters and matching", () => {
+    const filters = normalizeDashboardFilters({ types: ["Website"] })
+    expect(filters.types).toEqual(["Website"])
+    expect(matchesDashboardFilters(filters, { ...assignment, category: "Website" })).toBe(true)
+    expect(matchesDashboardFilters(filters, assignment)).toBe(false)
   })
 
   it("uses OR within a group and AND across groups", () => {

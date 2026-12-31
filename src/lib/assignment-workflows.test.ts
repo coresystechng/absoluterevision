@@ -5,6 +5,9 @@ import {
   assignmentWorkflows,
   getAssignmentWorkflow,
   getProgressTone,
+  calculateAssignmentProgress,
+  getNextWorkflowStage,
+  isAssignmentType,
   isWorkflowStageForType,
   listLegacyMigrationPlan,
   resolveAssignmentProgress,
@@ -29,11 +32,30 @@ describe("shared assignment workflows", () => {
       "Brief Analysis", "Audience Research", "Content Outline", "First Draft", "Copy Refinement", "Tone & Brand Review", "Proofreading", "Final Review",
     ])
     expect(getAssignmentWorkflow("Presentation").map((stage) => stage.progress)).toEqual([5, 15, 25, 45, 65, 75, 85, 90, 95])
+    expect(getAssignmentWorkflow("Website").map(({ value, label, progress }) => [value, label, progress])).toEqual([
+      ["requirements-review", "Requirements Review", 10],
+      ["preparation", "Preparation", 25],
+      ["implementation", "Implementation", 50],
+      ["testing-qa", "Testing & QA", 75],
+      ["refinement", "Refinement", 85],
+      ["final-review", "Final Review", 95],
+    ])
     for (const type of assignmentTypeValues) {
       const values = assignmentWorkflows[type].map((stage) => stage.value)
       expect(new Set(values).size).toBe(values.length)
       expect(assignmentWorkflows[type].every((stage) => stage.description.length > 20)).toBe(true)
     }
+  })
+
+  it("resolves Website progress and preserves status boundaries", () => {
+    expect(isAssignmentType("Website")).toBe(true)
+    expect(isWorkflowStageForType("Website", "implementation")).toBe(true)
+    expect(isWorkflowStageForType("Website", "drafting")).toBe(false)
+    expect(getNextWorkflowStage("Website", "implementation")).toMatchObject({ value: "testing-qa", progress: 75 })
+    expect(calculateAssignmentProgress("not-started", "Website", "requirements-review")).toBe(0)
+    expect(calculateAssignmentProgress("ongoing", "Website", "final-review")).toBe(95)
+    expect(calculateAssignmentProgress("completed", "Website", "final-review")).toBe(100)
+    expect(resolveAssignmentProgress({ type: "Website", status: "ongoing", stage: "testing-qa" })).toMatchObject({ position: 4, total: 6, progress: 75, next: { value: "refinement" } })
   })
 
   it("activates from not-started, never auto-completes final review, and reports stage position", () => {

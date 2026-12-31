@@ -17,6 +17,7 @@ const legacyAssignmentTypes = new Map<string, AssignmentType>([
   ["mathematics", "Assignment"],
   ["science", "Assignment"],
   ["presentation", "Presentation"],
+  ["website", "Website"],
 ])
 
 export function normalizeAssignmentType(value: string | null | undefined): AssignmentType {

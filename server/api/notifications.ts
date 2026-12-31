@@ -94,7 +94,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
   await query(`DO $migration$ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('absoluterevision:notifbox-schema'));
     IF to_regclass('notifbox_private.schema_versions') IS NOT NULL THEN
-      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 7 AND browser_role = ${roleName}) THEN
+      IF EXISTS (SELECT 1 FROM notifbox_private.schema_versions WHERE version = 8 AND browser_role = ${roleName}) THEN
         RETURN;
       END IF;
     END IF;
@@ -212,7 +212,7 @@ export async function initializeNotifboxSchema(query: Query, browserRole: string
       REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON public.users FROM PUBLIC, ${role};
     END IF;
     INSERT INTO notifbox_private.schema_versions(version, browser_role)
-    VALUES (3, ${roleName}), (4, ${roleName}), (5, ${roleName}), (6, ${roleName}), (7, ${roleName}) ON CONFLICT DO NOTHING;
+    VALUES (3, ${roleName}), (4, ${roleName}), (5, ${roleName}), (6, ${roleName}), (7, ${roleName}), (8, ${roleName}) ON CONFLICT DO NOTHING;
     REVOKE ALL ON SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL TABLES IN SCHEMA notifbox_private FROM PUBLIC, ${role};
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA notifbox_private FROM PUBLIC, ${role};

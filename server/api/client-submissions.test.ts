@@ -256,6 +256,13 @@ describe("client submissions on PostgreSQL", () => {
     await expect(authorizeSubmissionUpload(accessRequest(intake, 0))).rejects.toMatchObject({ statusCode: 403 })
   })
 
+  it("converts a Website submission using the Website initial stage", async () => {
+    const intake = await readyIntake()
+    await convertClientSubmission(actor, { ...conversion(intake.submissionId), category: "Website" })
+    expect((await pg.query("SELECT category, progress_stage, progress, status FROM assignments")).rows)
+      .toEqual([{ category: "Website", progress_stage: "requirements-review", progress: 0, status: "not-started" }])
+  })
+
   it("blocks conversion while files are pending and permits conversion of finalized partial uploads", async () => {
     const intake = await createVerifiedIntake()
     await recordSubmissionUpload(accessRequest(intake, 0), { providerFileId: "draft-file", folderPath: "/client", name: "draft.pdf", sizeBytes: 100 })

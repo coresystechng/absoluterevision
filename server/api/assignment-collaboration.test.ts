@@ -79,6 +79,20 @@ beforeEach(async () => {
 afterAll(async () => { await pg?.close() })
 
 describe("assignment permissions and collaboration", () => {
+  it("validates Website assignee progress and completes its review", async () => {
+    await pg.exec("UPDATE assignments SET category = 'Website', progress_stage = 'requirements-review' WHERE id = 11")
+    expect((await post("member", "assignment-update", { id: 11, mode: "assignee-progress", values: { progressStage: "draft-design" } })).status).toBe(400)
+    expect((await post("member", "assignment-update", { id: 11, mode: "assignee-progress", values: { progressStage: "testing-qa" } })).status).toBe(200)
+    expect((await pg.query("SELECT status, progress_stage, progress FROM assignments WHERE id = 11")).rows)
+      .toEqual([{ status: "ongoing", progress_stage: "testing-qa", progress: 75 }])
+    await post("member", "assignment-update", { id: 11, mode: "assignee-progress", values: { progressStage: "final-review" } })
+    expect((await post("member", "assignment-collaboration", { action: "submit-review", assignmentId: 11 })).status).toBe(200)
+    const revision = (await pg.query<{ review_revision: number }>("SELECT review_revision FROM assignments WHERE id = 11")).rows[0].review_revision
+    expect((await post("admin", "assignment-collaboration", { action: "approve-review", assignmentId: 11, reviewRevision: revision })).status).toBe(200)
+    expect((await pg.query("SELECT category, status, progress_stage, progress FROM assignments WHERE id = 11")).rows)
+      .toEqual([{ category: "Website", status: "completed", progress_stage: "final-review", progress: 100 }])
+  })
+
   it("activates a not-started assignment on the first assignee progress update", async () => {
     const result = await post("member", "assignment-update", { id: 11, mode: "assignee-progress", values: { progressStage: "content-refinement" } })
     expect(result).toEqual({ status: 200, body: { id: 11 } })

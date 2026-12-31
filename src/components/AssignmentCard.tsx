@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ClipboardList,
   GraduationCap,
+  Globe,
   MoreHorizontal,
   Palette,
   Pencil,
@@ -44,6 +45,7 @@ const assignmentTypeIcons: Record<AssignmentType, LucideIcon> = {
   Dissertation: GraduationCap,
   Assignment: ClipboardList,
   Presentation,
+  Website: Globe,
 }
 
 function priorityInitial(priority: Assignment["priority"]) {

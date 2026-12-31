@@ -4,6 +4,7 @@ export const assignmentTypeValues = [
   "Dissertation",
   "Assignment",
   "Presentation",
+  "Website",
 ] as const
 
 export type AssignmentType = (typeof assignmentTypeValues)[number]
@@ -117,6 +118,15 @@ const presentationWorkflow = [
   stage("final-review", "Final Review", "Final quality check", "A final quality check is underway before the work is ready for completion.", 95),
 ] as const satisfies readonly WorkflowStageDefinition[]
 
+const websiteWorkflow = [
+  stage("requirements-review", "Requirements Review", "Reviewing requirements", "We are reviewing your requested website changes and any materials you supplied.", 10),
+  stage("preparation", "Preparation", "Preparing website changes", "We are preparing the content and files needed for your update.", 25),
+  stage("implementation", "Implementation", "Updating the website", "We are applying the requested changes to your website.", 50),
+  stage("testing-qa", "Testing & QA", "Website testing", "We are checking how the changes look and work across devices.", 75),
+  stage("refinement", "Refinement", "Website refinement", "We are making adjustments based on testing and feedback.", 85),
+  stage("final-review", "Final Review", "Final quality check", "We are checking the website update against your original request.", 95),
+] as const satisfies readonly WorkflowStageDefinition[]
+
 export type AssignmentProgressStage = string
 
 export const assignmentWorkflows = {
@@ -125,6 +135,7 @@ export const assignmentWorkflows = {
   Dissertation: dissertationWorkflow,
   Assignment: assignmentWorkflow,
   Presentation: presentationWorkflow,
+  Website: websiteWorkflow,
 } as const satisfies Record<AssignmentType, readonly WorkflowStageDefinition[]>
 
 const legacyInternalLabels: Record<string, string> = {
@@ -214,6 +225,14 @@ const legacyStageMappings: Record<AssignmentType, Record<string, string | null>>
     "ai-plagiarism-check": null,
     "plagiarism-check": null,
     "text-format": "formatting",
+    review: "final-review",
+    "final-review": "final-review",
+    done: "final-review",
+    completed: "final-review",
+    "not-started": null,
+    "in-progress": null,
+  },
+  Website: {
     review: "final-review",
     "final-review": "final-review",
     done: "final-review",

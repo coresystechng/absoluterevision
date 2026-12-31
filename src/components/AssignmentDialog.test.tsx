@@ -41,4 +41,10 @@ describe("AssignmentDialog", () => {
     expect(screen.getByRole("combobox", { name: "Progress" })).toHaveTextContent("Draft Design")
   })
 
+  it("shows Website and its current workflow in the existing form", () => {
+    render(<AssignmentDialog open onOpenChange={vi.fn()} assignment={{ ...designAssignment, category: "Website", progressStage: "implementation", progress: 50 }} onSave={vi.fn()} />)
+    expect(screen.getByRole("combobox", { name: "Type" })).toHaveTextContent("Website")
+    expect(screen.getByRole("combobox", { name: "Progress" })).toHaveTextContent("Implementation")
+  })
+
 })

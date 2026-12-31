@@ -71,6 +71,12 @@ Server database initialization runs the legacy schema migrations. The browser ch
 
 The current SPA architecture uses `VITE_NEON_BROWSER_URL`, which exposes the database URL to the browser. For a hardened production architecture, move Neon queries behind serverless API routes or enforce database-side authorization so clients cannot bypass scoped frontend queries.
 
+### Website assignments
+
+Choose **New assignment → Type → Website** for updates to existing sites. Use the existing title and notes for site names, links and instructions. You can skip directly to the relevant progress stage. Final Review stays at 95% until an admin completes the assignment.
+
+Deploy the updated server and browser together. Database initialization preserves the Website category and refreshes the notification trigger automatically. Once Website jobs exist, keep Website support in the server's category normalization during any rollback. Older server builds rewrite unfamiliar categories to Assignment on startup.
+
 ### Client submissions inbox
 
 Open **Dashboard → Client submissions** (or the user menu) to review public uploads. The Dropbox owner and admins of teams whose `admin_user_id` is that owner can access new submissions. After conversion, team admins see submissions assigned to their team; the owner can see all their submissions. Team members cannot access this inbox.

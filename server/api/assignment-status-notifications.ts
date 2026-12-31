@@ -104,6 +104,7 @@ export const assignmentStatusNotificationSchema = `
           WHEN 'copy-writing' THEN 'Copywriting'
           WHEN 'dissertation' THEN 'Dissertation'
           WHEN 'presentation' THEN 'Presentation'
+          WHEN 'website' THEN 'Website'
           ELSE 'Assignment'
         END;
         v_detail_changes := concat_ws(', ',

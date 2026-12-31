@@ -177,9 +177,37 @@ describe("private Notifbox PostgreSQL adapter", () => {
         DROP FUNCTION notifbox_private.publish_deadline_reminders(TEXT, TIMESTAMPTZ);`)
       await initializeNotifboxSchema(query, "browser_client", "owner")
       expect(await query(`SELECT version FROM notifbox_private.schema_versions
-        WHERE browser_role = 'browser_client' ORDER BY version`)).toEqual([3, 4, 5, 6, 7].map(version => ({ version })))
+        WHERE browser_role = 'browser_client' ORDER BY version`)).toEqual([3, 4, 5, 6, 7, 8].map(version => ({ version })))
       expect(await query(`SELECT notifbox_private.publish_deadline_reminders('owner', now()) AS published`))
         .toEqual([{ published: 0 }])
+    } finally {
+      await pg.exec("ROLLBACK")
+    }
+  })
+
+  it("refreshes the version 7 assignment trigger for Website stages and categories", async () => {
+    await pg.exec("BEGIN")
+    try {
+      await pg.exec(`DELETE FROM notifbox_private.schema_versions WHERE version = 8;
+        CREATE OR REPLACE FUNCTION notifbox_private.record_assignment_status_change()
+        RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN RETURN NEW; END $$;`)
+      await initializeNotifboxSchema(query, "browser_client", "owner")
+      expect(await query(`SELECT version FROM notifbox_private.schema_versions WHERE version = 8 AND browser_role = 'browser_client'`))
+        .toEqual([{ version: 8 }])
+      await pg.exec(`
+        SELECT set_config('absoluterevision.assignment_mutation', 'on', TRUE);
+        SELECT set_config('absoluterevision.assignment_actor', 'owner', TRUE);
+        INSERT INTO team_memberships VALUES (1, 'owner');
+        INSERT INTO assignments (id, team_id, status, category, progress_stage)
+          VALUES (101, 1, 'ongoing', 'website', 'requirements-review');
+        UPDATE assignments SET category = 'Website' WHERE id = 101;
+        UPDATE assignments SET progress_stage = 'testing-qa' WHERE id = 101;
+      `)
+      const events = await createInboxAdapter(query).listInbox({ workspaceId: "intake/owner", recipientId: "owner" })
+      expect(events.filter(event => event.type === "assignment.details-changed")).toHaveLength(0)
+      expect(events).toContainEqual(expect.objectContaining({
+        type: "assignment.progress-changed", body: "Progress: Requirements Review → Testing & QA",
+      }))
     } finally {
       await pg.exec("ROLLBACK")
     }
