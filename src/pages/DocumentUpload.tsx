@@ -46,7 +46,7 @@ import {
   getDocumentUploadSelectionError,
 } from "../../shared/document-uploads"
 
-import logoImage from "../../img/icon.png"
+import { PublicHeader } from "@/components/PublicHeader"
 
 
 function formatBytes(sizeBytes: number) {
@@ -214,21 +214,14 @@ export function DocumentUpload() {
 
   return (
     <main id="top" className="min-h-screen bg-background text-foreground">
-      <header className="border-b bg-surface-raised">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <Link to="/" className="flex min-w-0 items-center gap-2 font-semibold">
-            <img src={logoImage} alt="" className="h-8 w-8 shrink-0 object-contain" />
-            <span className="truncate">Absolute Revision</span>
+      <PublicHeader>
+        <Button variant="ghost" asChild>
+          <Link to="/">
+            <ArrowLeft className="h-4 w-4" />
+            Home
           </Link>
-
-          <Button variant="ghost" asChild>
-            <Link to="/">
-              <ArrowLeft className="h-4 w-4" />
-              Home
-            </Link>
-          </Button>
-        </div>
-      </header>
+        </Button>
+      </PublicHeader>
 
       <section className="border-b bg-muted/30 px-4 py-10 sm:py-14">
         <div className="mx-auto grid max-w-3xl gap-8">

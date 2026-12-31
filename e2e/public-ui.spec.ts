@@ -27,6 +27,51 @@ test("landing and tracking pages render without browser errors", async ({ page }
   expect(errors).toEqual([])
 })
 
+test("public navigation switches between the desktop links and a compact mobile menu", async ({ page }, testInfo) => {
+  await page.goto("/")
+  const header = page.locator("header")
+  const logo = header.getByRole("link", { name: "Absolute Revision" })
+  const menu = header.getByLabel("Menu", { exact: true })
+  const nav = header.getByRole("navigation", { name: "Primary" })
+  await expect(logo).toBeVisible()
+  if (testInfo.project.name === "desktop-chromium") {
+    await expect(menu).toBeHidden()
+    await expect(logo.locator("span")).toHaveCSS("position", "static")
+    await expect(nav.getByRole("link", { name: "Pricing" })).toBeVisible()
+    await expect(header.getByRole("link", { name: "Track assignment" })).toBeVisible()
+    return
+  }
+
+  await expect(logo.locator("img")).toBeVisible()
+  await expect(logo.locator("span")).toHaveCSS("width", "1px")
+  await expect(nav).toBeHidden()
+  await menu.focus()
+  await page.keyboard.press("Enter")
+  await expect(nav.getByRole("link")).toHaveText(["Submit a Manuscript", "Track Assignment", "Login", "Contact Us"])
+  await expect(nav.getByRole("link", { name: "Login" })).toHaveAttribute("href", "/login")
+  await page.keyboard.press("Tab")
+  await expect(nav.getByRole("link", { name: "Submit a Manuscript" })).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeFocused()
+  await expect(nav).toBeHidden()
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  await menu.click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await header.click({ position: { x: 100, y: 30 } })
+  await expect(nav).toBeHidden()
+  await menu.click()
+  await nav.getByRole("link", { name: "Track Assignment" }).click()
+  await expect(page).toHaveURL(/\/track-assignment$/)
+  await menu.click()
+  await nav.getByRole("link", { name: "Submit a Manuscript" }).click()
+  await expect(page).toHaveURL(/\/document-upload$/)
+  await menu.click()
+  await nav.getByRole("link", { name: "Contact Us" }).click()
+  await expect(page.locator("#contact-heading")).toBeInViewport()
+  await expect(nav).toBeHidden()
+})
+
 test("tracking form has a usable mobile layout and keyboard order", async ({ page }, testInfo) => {
   await page.goto("/track-assignment", { waitUntil: "domcontentloaded" })
   const reference = page.getByLabel("Assignment reference")
